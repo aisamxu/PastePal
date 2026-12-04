@@ -1,7 +1,8 @@
 name: Build and Release
 
-# 每次推送 v* 标签时构建 ad-hoc 签名的 DMG，并发布 GitHub Release。
-# 不使用 Developer ID 证书，也不做 Apple 公证；首次打开需要右键选择“打开”。
+# 推送 v* 标签时构建、使用 Developer ID 签名并提交 Apple 公证，然后发布
+# GitHub Release。app 与 DMG 都会公证并 staple，用户首次打开无需右键绕过 Gatekeeper。
+# workflow_dispatch 用于手动预演；无证书时可回退 ad-hoc 构建。
 
 on:
   push:
@@ -15,6 +16,8 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
+    # 两次 notarytool --wait 各留 20 分钟，再叠加 archive 与打包。
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -25,6 +28,42 @@ jobs:
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
+
+      - name: Validate release credentials
+        env:
+          CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_PRIVATE_KEY: ${{ secrets.NOTARY_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          need() {
+            local name="$1"
+            [[ -n "${!name:-}" ]] || { echo "::error::$name is missing"; exit 1; }
+          }
+
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            # 正式发布绝不能静默降级为未签名或未公证的产物。
+            need CERTIFICATE_P12_BASE64
+            need CERTIFICATE_PASSWORD
+            need KEYCHAIN_PASSWORD
+            need NOTARY_KEY_ID
+            need NOTARY_ISSUER_ID
+            need NOTARY_PRIVATE_KEY
+            echo "Release credentials: OK"
+          elif [[ -n "${CERTIFICATE_P12_BASE64:-}" ]]; then
+            # 手动预演也不接受“只签名不公证”的半配置。
+            need CERTIFICATE_PASSWORD
+            need KEYCHAIN_PASSWORD
+            need NOTARY_KEY_ID
+            need NOTARY_ISSUER_ID
+            need NOTARY_PRIVATE_KEY
+            echo "Signing + notarization credentials: OK"
+          else
+            echo "::warning::No signing certificate configured; this dispatch build will be ad-hoc signed."
+          fi
 
       - name: Extract version from tag
         id: get_version
@@ -47,6 +86,45 @@ jobs:
           /usr/bin/sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${GITHUB_RUN_NUMBER};/g" PastePal.xcodeproj/project.pbxproj
           echo "MARKETING_VERSION=$VERSION" >> "$GITHUB_ENV"
 
+      - name: Import Developer ID certificate
+        id: signing
+        env:
+          CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # 未配置证书时回退 ad-hoc，方便手动预演。
+          if [[ -z "${CERTIFICATE_P12_BASE64:-}" ]]; then
+            echo "No signing certificate configured; building ad-hoc."
+            echo "identity=-" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CERT_PATH="$RUNNER_TEMP/signing.p12"
+          printf '%s' "$CERTIFICATE_P12_BASE64" | base64 --decode > "$CERT_PATH"
+
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          # -A 让 codesign 能读取私钥；证书只导入本次 runner 的临时钥匙串。
+          security import "$CERT_PATH" -P "$CERTIFICATE_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          # 临时钥匙串排在最前，同时保留 runner 原有的钥匙串。
+          EXISTING_KEYCHAINS=($(security list-keychains -d user | sed -e 's/^[[:space:]]*//' -e 's/"//g'))
+          security list-keychains -d user -s "$KEYCHAIN" "${EXISTING_KEYCHAINS[@]}"
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | sed -n 's/.*"\(Developer ID Application[^"]*\)".*/\1/p' | head -1)"
+          [[ -n "$IDENTITY" ]] || { echo "::error::Developer ID identity not found"; exit 1; }
+          echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
+          echo "Signing as: $IDENTITY"
+
       - name: Build archive (unsigned)
         run: |
           xcodebuild \
@@ -57,35 +135,174 @@ jobs:
             archive \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Sign app ad-hoc inside-out
+      - name: Sign app inside-out
+        id: sign
+        env:
+          IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
+          set -euo pipefail
           mkdir -p build/Export
-          cp -R build/PastePal.xcarchive/Products/Applications/PastePal.app build/Export/
+          ditto build/PastePal.xcarchive/Products/Applications/PastePal.app build/Export/PastePal.app
           APP="build/Export/PastePal.app"
           HELPER="$APP/Contents/Library/LoginItems/PastePalHelper.app"
 
-          if [ -d "$HELPER" ]; then
-            codesign --force --options runtime \
-              --entitlements FlycutHelper/PastePalHelper.entitlements \
-              --sign - "$HELPER"
-          fi
-          codesign --force --options runtime \
-            --entitlements PastePal.entitlements \
-            --sign - "$APP"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign -dv --verbose=2 "$APP" || true
+          [[ -d "$HELPER" ]] || { echo "::error::PastePalHelper.app is missing"; exit 1; }
+          xattr -cr "$APP" 2>/dev/null || true
 
-      - name: Create DMG and checksum
+          # 内嵌 login item 的版本必须与主 app 一致；修改 Info.plist 必须在签名前完成。
+          APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
+          APP_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
+          # tag 构建必须保证产物版本与标签一致，防止 sed 失效时静默发布旧版本。
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v${APP_VERSION}" && "$GITHUB_REF_NAME" != "v${APP_VERSION}-"* ]]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match app version $APP_VERSION"
+              exit 1
+            fi
+          fi
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$HELPER/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APP_BUILD" "$HELPER/Contents/Info.plist"
+
+          SIGN_FLAGS=(--force --options runtime)
+          if [[ "$IDENTITY" != "-" ]]; then
+            # Developer ID 签名必须带安全时间戳，否则无法公证。
+            SIGN_FLAGS+=(--timestamp)
+          fi
+
+          # 由内向外签名：先 helper，再主 app；不使用 --deep。
+          codesign "${SIGN_FLAGS[@]}" \
+            --entitlements FlycutHelper/PastePalHelper.entitlements \
+            --sign "$IDENTITY" "$HELPER"
+          codesign "${SIGN_FLAGS[@]}" \
+            --entitlements PastePal.entitlements \
+            --sign "$IDENTITY" "$APP"
+
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          if [[ "$IDENTITY" == "-" ]]; then
+            echo "mode=adhoc" >> "$GITHUB_OUTPUT"
+            codesign -dv --verbose=4 "$APP" 2>&1 | grep -qx 'Signature=adhoc'
+          else
+            echo "mode=notarized" >> "$GITHUB_OUTPUT"
+            for TARGET in "$HELPER" "$APP"; do
+              SIGN_INFO="$(codesign -dv --verbose=4 "$TARGET" 2>&1)"
+              printf '%s\n' "$SIGN_INFO"
+              printf '%s\n' "$SIGN_INFO" | grep -F 'Authority=Developer ID Application'
+              printf '%s\n' "$SIGN_INFO" | grep -F 'TeamIdentifier=Z8C5CP48C4'
+              printf '%s\n' "$SIGN_INFO" | grep -E 'flags=0x[0-9a-f]+\([^)]*runtime' >/dev/null
+              printf '%s\n' "$SIGN_INFO" | grep -F 'Timestamp='
+            done
+            # 确认 entitlements 确实写进了签名，而不是只留在文件里。
+            codesign -d --entitlements :- "$HELPER" 2>/dev/null | grep -q 'com.apple.security.app-sandbox'
+            codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.security.automation.apple-events'
+          fi
+
+      - name: Notarize app
+        if: steps.sign.outputs.mode == 'notarized'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_PRIVATE_KEY: ${{ secrets.NOTARY_PRIVATE_KEY }}
         run: |
-          mkdir -p build/dmg-staging
-          cp -R build/Export/PastePal.app build/dmg-staging/
-          ln -s /Applications build/dmg-staging/Applications
-          hdiutil create -volname "PastePal" -srcfolder build/dmg-staging \
-            -ov -format UDZO "$PWD/build/PastePal-${MARKETING_VERSION}.dmg"
+          set -euo pipefail
+          APP="build/Export/PastePal.app"
+          [[ -n "$NOTARY_KEY_ID" && -n "$NOTARY_ISSUER_ID" && -n "$NOTARY_PRIVATE_KEY" ]] || {
+            echo "::error::NOTARY_KEY_ID / NOTARY_ISSUER_ID / NOTARY_PRIVATE_KEY are missing"
+            exit 1
+          }
+
+          KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          (umask 077; printf '%s\n' "$NOTARY_PRIVATE_KEY" | tr -d '\r' > "$KEY_PATH")
+
+          # 先公证 app 本体，staple 后票据会随 app 一起进入 DMG。
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/PastePal.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/PastePal.zip" \
+            --key "$KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+            --wait --timeout 20m
+
+          STAPLED=0
+          for _ in $(seq 1 12); do
+            if xcrun stapler staple "$APP"; then STAPLED=1; break; fi
+            sleep 10
+          done
+          [[ "$STAPLED" == "1" ]] || { echo "::error::Failed to staple app"; exit 1; }
+          xcrun stapler validate "$APP"
+          spctl --assess --type execute --verbose=4 "$APP"
+
+      - name: Create DMG
+        env:
+          IDENTITY: ${{ steps.signing.outputs.identity }}
+          MODE: ${{ steps.sign.outputs.mode }}
+        run: |
+          set -euo pipefail
+          APP="build/Export/PastePal.app"
+          DMG="build/PastePal-${MARKETING_VERSION}.dmg"
+          STAGE="$(mktemp -d)"
+          MOUNT_ROOT="$(mktemp -d)"
+          MOUNT="$MOUNT_ROOT/PastePal"
+          mkdir -p "$MOUNT"
+          trap 'hdiutil detach "$MOUNT" -force >/dev/null 2>&1 || true; rm -rf "$STAGE" "$MOUNT_ROOT"' EXIT
+
+          # 用 ditto 复制，保留已 staple 的公证票据。
+          ditto "$APP" "$STAGE/PastePal.app"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "PastePal" -srcfolder "$STAGE" \
+            -ov -format UDZO "$DMG"
+          hdiutil verify "$DMG"
+
+          hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$MOUNT" "$DMG"
+          test -d "$MOUNT/PastePal.app"
+          test -L "$MOUNT/Applications"
+          codesign --verify --deep --strict --verbose=2 "$MOUNT/PastePal.app"
+          if [[ "$MODE" == "notarized" ]]; then
+            # 票据必须随 app 一起进入 DMG，否则用户拖出来仍会触发 Gatekeeper。
+            xcrun stapler validate "$MOUNT/PastePal.app"
+            spctl --assess --type execute --verbose=4 "$MOUNT/PastePal.app"
+          fi
+          hdiutil detach "$MOUNT"
+          rm -rf "$MOUNT_ROOT"
+
+          if [[ "$MODE" == "notarized" ]]; then
+            # DMG 必须先签名再提交公证；磁盘映像本身不加 hardened runtime。
+            codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+            codesign --verify --verbose=2 "$DMG"
+          fi
+
+      - name: Notarize DMG
+        if: steps.sign.outputs.mode == 'notarized'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_PRIVATE_KEY: ${{ secrets.NOTARY_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          DMG="build/PastePal-${MARKETING_VERSION}.dmg"
+
+          KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          (umask 077; printf '%s\n' "$NOTARY_PRIVATE_KEY" | tr -d '\r' > "$KEY_PATH")
+
+          xcrun notarytool submit "$DMG" \
+            --key "$KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+            --wait --timeout 20m
+
+          STAPLED=0
+          for _ in $(seq 1 12); do
+            if xcrun stapler staple "$DMG"; then STAPLED=1; break; fi
+            sleep 10
+          done
+          [[ "$STAPLED" == "1" ]] || { echo "::error::Failed to staple DMG"; exit 1; }
+          xcrun stapler validate "$DMG"
+          spctl -a -t open --context context:primary-signature -v "$DMG"
+
+      - name: Create checksum
+        run: |
+          set -euo pipefail
+          # 校验和必须在所有签名、公证与装订完成之后生成。
+          # 进入 build 目录生成，文件内只保留 DMG 文件名，方便用户在同目录直接 -c 校验。
           cd build
-          shasum -a 256 "PastePal-${MARKETING_VERSION}.dmg" > "PastePal-${MARKETING_VERSION}.dmg.sha256"
-          cat "PastePal-${MARKETING_VERSION}.dmg.sha256"
-          ls -lh
+          DMG="PastePal-${MARKETING_VERSION}.dmg"
+          shasum -a 256 "$DMG" > "${DMG}.sha256"
+          shasum -a 256 -c "${DMG}.sha256"
+          ls -lh "$DMG" "${DMG}.sha256"
 
       - name: Assemble release notes
         run: |
@@ -110,15 +327,20 @@ jobs:
             echo ""
             echo "## Installation"
             echo "1. Download the DMG, open it, and drag PastePal to Applications."
-            echo "2. Because this build is ad-hoc signed, right-click PastePal and choose Open the first time."
+            echo "2. Open PastePal normally. This build is Developer ID signed and notarized by Apple."
             echo "3. Grant Accessibility permission when prompted (System Settings > Privacy & Security > Accessibility)."
+            echo "4. If PastePal needs to control other apps, also allow Automation when prompted."
             echo ""
-            echo "If pasting stops working after an update, reset and re-grant the permission:"
+            echo "Upgrading from the ad-hoc signed 1.0.0 build changes the app's code identity,"
+            echo "so macOS may ask you to grant Accessibility and Automation permissions again."
+            echo "If pasting or the login item stops working, reset the permissions and re-grant them:"
             echo '```'
             echo "tccutil reset Accessibility io.github.aisamxu.PastePal"
+            echo "tccutil reset AppleEvents io.github.aisamxu.PastePal"
             echo '```'
+            echo "Then turn the PastePal login item off and on again in System Settings."
             echo ""
-            echo "_Ad-hoc signed build; not notarized by Apple._"
+            echo "_Developer ID signed and notarized by Apple; hardened runtime enabled._"
           } > release_notes.md
           cat release_notes.md
 
@@ -143,3 +365,8 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean up signing keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
