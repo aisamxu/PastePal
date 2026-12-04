@@ -3,7 +3,24 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
-## 1.0.0 - Unreleased
+## 1.0.1 - 2026-12-04
+
+### Changed
+
+- Release builds are signed with a Developer ID Application certificate, use
+  the hardened runtime, and include a secure timestamp.
+- The app and the DMG are notarized by Apple and stapled, so first launch no
+  longer requires right-clicking the app or removing the quarantine attribute.
+- The login-item helper's version and build number are stamped from the main
+  app during release, keeping the bundled helper in sync.
+
+### Notes
+
+- Upgrading from the ad-hoc signed 1.0.0 build changes the app's code identity.
+  macOS may ask for Accessibility and Automation permissions again, and the
+  login item may need to be turned off and on.
+
+## 1.0.0 - 2026-11-17
 
 Initial PastePal release, based on a snapshot of the upstream Flycut `master`
 branch. The application is macOS-only and keeps history entirely on the local
