@@ -150,8 +150,11 @@ Text pasteboard output is unchanged from Flycut.
 `PastePal` scheme runs the test target. GitHub Actions uses `macos-latest` with
 the latest stable Xcode to build and run tests on every pull request.
 
-The release workflow builds an unsigned archive, copies the app out, signs the
-helper and app ad-hoc from the inside out with hardened runtime, verifies the
-signature, creates a DMG with an Applications symlink, and publishes the DMG and
-its SHA-256 checksum for `v*` tags. No Developer ID certificate or Apple
-notarization is used.
+The release workflow builds an unsigned archive, copies the app out with
+`ditto`, stamps the helper's version from the main app, and signs the helper and
+app from the inside out with a Developer ID Application certificate, hardened
+runtime, and a secure timestamp. It notarizes and staples the app, creates a DMG
+with an Applications symlink, then signs, notarizes, and staples the DMG before
+publishing it with its SHA-256 checksum for `v*` tags. Tag builds fail if the
+signing or notarization credentials are missing; `workflow_dispatch` builds
+without a certificate fall back to ad-hoc signing.

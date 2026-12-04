@@ -30,27 +30,36 @@ AppKit.
 Build from source with Xcode (see [Development](#development)), or download the
 DMG from the GitHub Releases page when a release is available.
 
-PastePal is distributed as an ad-hoc signed build and is not notarized by
-Apple. On first launch:
+PastePal is distributed as a Developer ID signed, Apple-notarized build. On
+first launch:
 
 1. Open the DMG and drag PastePal to Applications.
-2. Right-click PastePal in Applications and choose **Open**.
+2. Open PastePal normally. No right-click or quarantine workaround is needed;
+   the app and the DMG are notarized and stapled.
 3. Grant Accessibility permission when prompted (System Settings > Privacy &
    Security > Accessibility).
+4. If PastePal needs to control other applications, also allow Automation when
+   prompted.
 
-If macOS still blocks the app, remove the quarantine attribute:
+You can verify the download before installing:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/PastePal.app
+shasum -a 256 -c PastePal-1.0.1.dmg.sha256
+codesign --verify --deep --strict --verbose=2 /Applications/PastePal.app
+xcrun stapler validate /Applications/PastePal.app
+spctl --assess --type execute --verbose=4 /Applications/PastePal.app
 ```
 
-The ad-hoc signature changes with every build, so macOS may ask for
-Accessibility permission again after an update. If pasting stops working, reset
-and re-grant the permission:
+The 1.0.0 release was ad-hoc signed, so upgrading changes the app's code
+identity. macOS may ask for Accessibility and Automation permission again. If
+pasting stops working, reset and re-grant the permissions:
 
 ```sh
 tccutil reset Accessibility io.github.aisamxu.PastePal
+tccutil reset AppleEvents io.github.aisamxu.PastePal
 ```
+
+Then turn the PastePal login item off and on again in System Settings.
 
 ## Usage
 
@@ -112,8 +121,9 @@ The project has three targets:
 
 See [docs/architecture.md](docs/architecture.md) for the engine, persistence
 format, and image storage design. `.github/workflows/ci.yml` runs on every pull
-request; `.github/workflows/release.yml` builds the ad-hoc signed DMG when a
-`v*` tag is pushed.
+request; `.github/workflows/release.yml` builds, Developer ID signs, notarizes,
+and staples the app and DMG when a `v*` tag is pushed. Tag builds fail if the
+signing or notarization credentials are missing.
 
 ## License
 
