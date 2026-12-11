@@ -170,7 +170,7 @@ jobs:
 
           # 由内向外签名：先 helper，再主 app；不使用 --deep。
           codesign "${SIGN_FLAGS[@]}" \
-            --entitlements FlycutHelper/PastePalHelper.entitlements \
+            --entitlements PastePalHelper/PastePalHelper.entitlements \
             --sign "$IDENTITY" "$HELPER"
           codesign "${SIGN_FLAGS[@]}" \
             --entitlements PastePal.entitlements \

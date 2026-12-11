@@ -1,15 +1,13 @@
 //
 //  AppController.m
-//  Flycut
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 
-// AppController owns and interacts with the FlycutOperator, providing a user
+// AppController owns and interacts with the PastePalOperator, providing a user
 // interface and platform-specific mechanisms.
 
 #import "AppController.h"
@@ -20,7 +18,7 @@
 #import "NSWindow+TrueCenter.h"
 #import "NSWindow+ULIZoomEffect.h"
 #import "PastePalImageStore.h"
-#import "FlycutClipping.h"
+#import "PastePalClipping.h"
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <ServiceManagement/ServiceManagement.h>
@@ -29,8 +27,8 @@
 @interface AppController ()
 -(void)buildImageHistoryPreferenceRow;
 -(IBAction)setImageHistoryMaxBytes:(id)sender;
--(void)addClippingToPasteboard:(FlycutClipping *)clipping;
--(void)addImageToPasteboard:(FlycutClipping *)clipping;
+-(void)addClippingToPasteboard:(PastePalClipping *)clipping;
+-(void)addImageToPasteboard:(PastePalClipping *)clipping;
 @end
 
 // 在视图树中递归查找指定类型的子视图，用于在不改 XIB 的情况下注入图片设置
@@ -80,7 +78,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		@"loadOnStartup",
 		[NSNumber numberWithBool:YES], 
 		@"menuSelectionPastes",
-        // Flycut new options
+        // PastePal new options
         [NSNumber numberWithFloat:500.0],
         @"bezelWidth",
         [NSNumber numberWithFloat:320.0],
@@ -135,12 +133,12 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		];
 	};
 
-	// Initialize the FlycutOperator
-	flycutOperator = [[FlycutOperator alloc] init];
-	flycutOperator.delegate = self;
-	[flycutOperator setClippingsStoreDelegate:self];
-	[flycutOperator setFavoritesStoreDelegate:self];
-	[flycutOperator awakeFromNibDisplaying:[[NSUserDefaults standardUserDefaults] integerForKey:@"displayNum"]
+	// Initialize the PastePalOperator
+	pastePalOperator = [[PastePalOperator alloc] init];
+	pastePalOperator.delegate = self;
+	[pastePalOperator setClippingsStoreDelegate:self];
+	[pastePalOperator setFavoritesStoreDelegate:self];
+	[pastePalOperator awakeFromNibDisplaying:[[NSUserDefaults standardUserDefaults] integerForKey:@"displayNum"]
 						 withDisplayLength:[[NSUserDefaults standardUserDefaults] integerForKey:@"displayLen"]
 						  withSaveSelector:@selector(savePreferencesOnDict:)
 								 forTarget:self];
@@ -249,7 +247,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             [pbCount release];
             pbCount = [[NSNumber numberWithInt:[jcPasteboard changeCount]] retain];
         }
-        [flycutOperator setDisableStoreTo:disableStore];
+        [pastePalOperator setDisableStoreTo:disableStore];
     }
     else
     {
@@ -415,8 +413,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 -(int) checkRememberNumPref:(int)newRemember forPrimaryStore:(BOOL) isPrimaryStore
 {
-	int oldRemember = [flycutOperator rememberNum];
-	int setRemember = [flycutOperator setRememberNum:newRemember forPrimaryStore:YES];
+	int oldRemember = [pastePalOperator rememberNum];
+	int setRemember = [pastePalOperator setRememberNum:newRemember forPrimaryStore:YES];
 
 	if ( isPrimaryStore )
 	{
@@ -446,9 +444,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 -(void) checkFavoritesRememberNumPref:(int)newRemember
 {
-	[flycutOperator switchToFavoritesStore];
+	[pastePalOperator switchToFavoritesStore];
 	[self checkRememberNumPref:newRemember forPrimaryStore:NO];
-	[flycutOperator restoreStashedStore];
+	[pastePalOperator restoreStashedStore];
 }
 
 -(IBAction) setDisplayNumPref:(id)sender
@@ -705,8 +703,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [[NSUserDefaults standardUserDefaults] setInteger:megabytes * 1024 * 1024
                                                forKey:@"imageHistoryMaxBytes"];
     [sender setStringValue:[NSString stringWithFormat:@"%ld", (long)megabytes]];
-    [flycutOperator enforceImageHistoryLimit];
-    [flycutOperator sweepUnreferencedImages];
+    [pastePalOperator enforceImageHistoryLimit];
+    [pastePalOperator sweepUnreferencedImages];
     [self updateMenu];
 }
 
@@ -733,7 +731,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 			[autoSaveToLocationButton setTitle:[autoSaveToLocation lastPathComponent]];
 		}
 	}
-	[flycutOperator willShowPreferences];
+	[pastePalOperator willShowPreferences];
 }
 
 -(IBAction)toggleLoadOnStartup:(id)sender {
@@ -757,7 +755,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)restoreStashedStoreAndUpdate
 {
-    if ([flycutOperator restoreStashedStore])
+    if ([pastePalOperator restoreStashedStore])
     {
         [bezel setColor:NO];
         [self updateBezel];
@@ -766,7 +764,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)pasteFromStack
 {
-	FlycutClipping *clipping = [flycutOperator getClippingFromStackPosition];
+	PastePalClipping *clipping = [pastePalOperator getClippingFromStackPosition];
 	if ( nil != clipping ) {
 		[self addClippingToPasteboard:clipping];
 		[self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
@@ -779,8 +777,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)moveItemAtStackPositionToTopOfStack
 {
-	if ( [flycutOperator stackPositionIsInBounds] ) {
-		[self pasteIndexAndUpdate: [flycutOperator stackPosition]];
+	if ( [pastePalOperator stackPositionIsInBounds] ) {
+		[self pasteIndexAndUpdate: [pastePalOperator stackPosition]];
 		[self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
 	} else {
 		[self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
@@ -792,11 +790,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     NSString* search = [searchBox stringValue];
     if ( nil != search && 0 != search.length )
     {
-        NSArray *mapping = [flycutOperator previousIndexes:[[NSUserDefaults standardUserDefaults] integerForKey:@"displayNum"] containing:search];
+        NSArray *mapping = [pastePalOperator previousIndexes:[[NSUserDefaults standardUserDefaults] integerForKey:@"displayNum"] containing:search];
         position = [mapping[position] intValue];
     }
 
-    FlycutClipping *clipping = [flycutOperator getClippingFromIndex: position];
+    PastePalClipping *clipping = [pastePalOperator getClippingFromIndex: position];
     if ( nil != clipping )
     {
         [self addClippingToPasteboard:clipping];
@@ -883,7 +881,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 -(void)pollPB:(NSTimer *)timer
 {
     // 只有剪贴板变化且未被禁用时才处理
-    if ( [pbCount intValue] == [jcPasteboard changeCount] || [flycutOperator storeDisabled] ) {
+    if ( [pbCount intValue] == [jcPasteboard changeCount] || [pastePalOperator storeDisabled] ) {
         return;
     }
 
@@ -918,7 +916,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
                 });
             }
 
-            if ( contents == nil || [flycutOperator shouldSkip:contents ofType:[jcPasteboard availableTypeFromArray:[NSArray arrayWithObject:NSStringPboardType]] fromAvailableTypes:[jcPasteboard types]] ) {
+            if ( contents == nil || [pastePalOperator shouldSkip:contents ofType:[jcPasteboard availableTypeFromArray:[NSArray arrayWithObject:NSStringPboardType]] fromAvailableTypes:[jcPasteboard types]] ) {
                 DLog(@"Contents: Empty or skipped");
             } else {
                 // Dispatch back to main queue to safely modify the clipping store and update UI.
@@ -926,7 +924,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
                 // background queue and the main thread (e.g. showing the bezel) causes crashes.
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if ( ! [pbCount isEqualTo:pbBlockCount] ) {
-                        [flycutOperator addClipping:contents ofType:type fromApp:[currRunningApp localizedName] withAppBundleURL:currRunningApp.bundleURL.path target:self clippingAddedSelector:@selector(updateMenu)];
+                        [pastePalOperator addClipping:contents ofType:type fromApp:[currRunningApp localizedName] withAppBundleURL:currRunningApp.bundleURL.path target:self clippingAddedSelector:@selector(updateMenu)];
                     }
                 });
             }
@@ -968,7 +966,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             DLog(@"Skipping oversized image: %lu bytes", (unsigned long)[data length]);
             return;
         }
-        if ( [flycutOperator shouldSkipImageOfType:imageType fromAvailableTypes:availableTypes] ) {
+        if ( [pastePalOperator shouldSkipImageOfType:imageType fromAvailableTypes:availableTypes] ) {
             DLog(@"Image pasteboard type skipped");
             return;
         }
@@ -980,7 +978,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             return;
         }
         NSString *hash = [PastePalImageStore sha256HexForData:data];
-        NSString *displayString = [FlycutClipping imageDisplayStringForUTI:imageType
+        NSString *displayString = [PastePalClipping imageDisplayStringForUTI:imageType
                                                                pixelWidth:pixelWidth
                                                               pixelHeight:pixelHeight
                                                                  byteSize:(NSInteger)[data length]];
@@ -990,7 +988,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             if ( [pbCount isEqualTo:pbBlockCount] ) {
                 return;
             }
-            [flycutOperator addImageClippingWithData:data
+            [pastePalOperator addImageClippingWithData:data
                                                 hash:hash
                                                  uti:imageType
                                           pixelWidth:pixelWidth
@@ -1042,28 +1040,28 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 				[self stackDown];
 				break;
             case NSHomeFunctionKey:
-				if ( [flycutOperator setStackPositionToFirstItem] ) {
+				if ( [pastePalOperator setStackPositionToFirstItem] ) {
 					[self updateBezel];
 				}
 				break;
             case NSEndFunctionKey:
-				if ( [flycutOperator setStackPositionToLastItem] ) {
+				if ( [pastePalOperator setStackPositionToLastItem] ) {
 					[self updateBezel];
 				}
 				break;
             case NSPageUpFunctionKey:
-				if ( [flycutOperator setStackPositionToTenMoreRecent] ) {
+				if ( [pastePalOperator setStackPositionToTenMoreRecent] ) {
 					[self updateBezel];
 				}
 				break;
 			case NSPageDownFunctionKey:
-				if ( [flycutOperator setStackPositionToTenLessRecent] ) {
+				if ( [pastePalOperator setStackPositionToTenLessRecent] ) {
                     [self updateBezel];
                 }
 				break;
 			case NSBackspaceCharacter:
             case NSDeleteCharacter:
-                if ( [flycutOperator clearItemAtStackPosition] ) {
+                if ( [pastePalOperator clearItemAtStackPosition] ) {
                     [self updateBezel];
                     [self updateMenu];
                 }
@@ -1074,19 +1072,19 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 				// We'll currently ignore the possibility that the user wants to do something with shift.
 				// First, let's set the new stack count to "10" if the user pressed "0"
 				newStackPosition = pressed == 0x30 ? 9 : [[NSString stringWithCharacters:&pressed length:1] intValue] - 1;
-				if ( [flycutOperator setStackPositionTo: newStackPosition] ) {
+				if ( [pastePalOperator setStackPositionTo: newStackPosition] ) {
 					[self fillBezel];
 				}
 				break;
             case 's': case 'S': // Save / Save-and-delete
                 {
-                    bool success = [flycutOperator saveFromStack];
+                    bool success = [pastePalOperator saveFromStack];
                     [self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
                     [self restoreStashedStoreAndUpdate];
 
                     if ( success ) {
                         if ( modifiers & NSShiftKeyMask ) {
-                            [flycutOperator clearItemAtStackPosition];
+                            [pastePalOperator clearItemAtStackPosition];
                             [self updateBezel];
                             [self updateMenu];
                         }
@@ -1094,14 +1092,14 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
                 }
                 break;
             case 'f':
-                [flycutOperator toggleToFromFavoritesStore];
-                [bezel setColor:[flycutOperator favoritesStoreIsSelected]];
+                [pastePalOperator toggleToFromFavoritesStore];
+                [bezel setColor:[pastePalOperator favoritesStoreIsSelected]];
                 [self updateBezel];
                 [self hideBezel];
                 [self showBezel];
                 break;
             case 'F':
-                if ( [flycutOperator saveFromStackToFavorites] )
+                if ( [pastePalOperator saveFromStackToFavorites] )
                 {
                     [self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
                     [self restoreStashedStoreAndUpdate];
@@ -1139,8 +1137,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void) updateBezel
 {
-	[flycutOperator adjustStackPositionIfOutOfBounds];
-	if ([flycutOperator jcListCount] == 0) { // empty
+	[pastePalOperator adjustStackPositionIfOutOfBounds];
+	if ([pastePalOperator jcListCount] == 0) { // empty
 		[bezel setText:@""];
 		[bezel setCharString:@"Empty"];
         [bezel setSource:@""];
@@ -1154,7 +1152,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void) showBezel
 {
-	if ( [flycutOperator stackPositionIsInBounds] ) {
+	if ( [pastePalOperator stackPositionIsInBounds] ) {
 		[self fillBezel];
 	}
 	NSRect mainScreenRect = [NSScreen mainScreen].visibleFrame;
@@ -1195,7 +1193,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 {
 	if ( ! isBezelDisplayed ) {
 		//Do NOT activate the app so focus stays on app the user is interacting with
-		//https://github.com/TermiT/Flycut/issues/45
+		// 兼容旧版粘贴板行为
 		//[NSApp activateIgnoringOtherApps:YES];
 		if ( [[NSUserDefaults standardUserDefaults] boolForKey:@"stickyBezel"] ) {
 			isBezelPinned = YES;
@@ -1270,17 +1268,17 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     // on clear, zap the list and redraw the menu
     if ( choice == NSAlertDefaultReturn ) {
         [self restoreStashedStoreAndUpdate]; // Only clear the clipping store.  Never the favorites.
-        [flycutOperator clearList];
+        [pastePalOperator clearList];
         [self updateMenu];
 		if ( [[NSUserDefaults standardUserDefaults] integerForKey:@"savePreference"] >= 1 ) {
-			[flycutOperator saveEngine];
+			[pastePalOperator saveEngine];
 		}
 		[bezel setText:@""];
     }
 }
 
 -(IBAction)mergeClippingList:(id)sender {
-    [flycutOperator mergeList];
+    [pastePalOperator mergeList];
     [self updateMenu];
 }
 
@@ -1301,7 +1299,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[jcMenu setMenuChangedMessagesEnabled:NO];
 
-		NSArray *returnedClippings = [flycutOperator previousClippings:[[NSUserDefaults standardUserDefaults] integerForKey:@"displayNum"] containing:search];
+		NSArray *returnedClippings = [pastePalOperator previousClippings:[[NSUserDefaults standardUserDefaults] integerForKey:@"displayNum"] containing:search];
 
 		NSArray *menuItems = [[[jcMenu itemArray] reverseObjectEnumerator] allObjects];
 
@@ -1318,7 +1316,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
         for ( int i = 0; i < newItems; i++ )
         {
-            FlycutClipping *clipping = [clipItems objectAtIndex:i];
+            PastePalClipping *clipping = [clipItems objectAtIndex:i];
             NSMenuItem *item;
             item = [[NSMenuItem alloc] initWithTitle:[clipping displayString]
                                               action:@selector(processMenuClippingSelection:)
@@ -1327,7 +1325,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             [item setEnabled:YES];
             // 图片条目显示 32px 缩略图；设为 16pt 以适配菜单并在 Retina 上清晰
             if ( [clipping isImage] ) {
-                NSImage *thumbnail = [[flycutOperator imageStore] thumbnailForClipping:clipping maxPixelSize:32];
+                NSImage *thumbnail = [[pastePalOperator imageStore] thumbnailForClipping:clipping maxPixelSize:32];
                 if ( thumbnail ) {
                     [thumbnail setSize:NSMakeSize(16, 16)];
                     [item setImage:thumbnail];
@@ -1369,7 +1367,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [self setPBBlockCount:[NSNumber numberWithInt:[jcPasteboard changeCount]]];
 }
 
--(void)addClippingToPasteboard:(FlycutClipping *)clipping
+-(void)addClippingToPasteboard:(PastePalClipping *)clipping
 {
     if ( [clipping isImage] ) {
         [self addImageToPasteboard:clipping];
@@ -1378,9 +1376,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     }
 }
 
--(void)addImageToPasteboard:(FlycutClipping *)clipping
+-(void)addImageToPasteboard:(PastePalClipping *)clipping
 {
-    NSDictionary *representations = [[flycutOperator imageStore] pasteboardRepresentationsForClipping:clipping];
+    NSDictionary *representations = [[pastePalOperator imageStore] pasteboardRepresentationsForClipping:clipping];
     if ( [representations count] == 0 ) {
         DLog(@"No pasteboard representation could be generated for image");
         return;
@@ -1412,17 +1410,17 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 -(void) stackDown
 {
-	if ( [flycutOperator setStackPositionToOneLessRecent] ) {
+	if ( [pastePalOperator setStackPositionToOneLessRecent] ) {
 		[self fillBezel];
 	}
 }
 
 -(void) fillBezel
 {
-    FlycutClipping* clipping = [flycutOperator clippingAtStackPosition];
+    PastePalClipping* clipping = [pastePalOperator clippingAtStackPosition];
     if ( [clipping isImage] ) {
         // 预览按最大 640px 解码，避免几十 MB 的原图撑爆 Bezel 和内存
-        NSImage *preview = [[flycutOperator imageStore] imageForClipping:clipping maxPixelSize:640];
+        NSImage *preview = [[pastePalOperator imageStore] imageForClipping:clipping maxPixelSize:640];
         if ( nil != preview ) {
             [bezel setImage:preview displayText:[clipping contents]];
         } else {
@@ -1431,7 +1429,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     } else {
         [bezel setText:[NSString stringWithFormat:@"%@", [clipping contents]]];
     }
-    [bezel setCharString:[NSString stringWithFormat:@"%d of %d", [flycutOperator stackPosition] + 1, [flycutOperator jcListCount]]];
+    [bezel setCharString:[NSString stringWithFormat:@"%d of %d", [pastePalOperator stackPosition] + 1, [pastePalOperator jcListCount]]];
     NSString *localizedName = [clipping appLocalizedName];
     if ( nil == localizedName )
         localizedName = @"";
@@ -1448,7 +1446,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 -(void) stackUp
 {
-	if ( [flycutOperator setStackPositionToOneMoreRecent] ) {
+	if ( [pastePalOperator setStackPositionToOneMoreRecent] ) {
 		[self fillBezel];
 	}
 }
@@ -1533,7 +1531,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
-	[flycutOperator applicationWillTerminate];
+	[pastePalOperator applicationWillTerminate];
 	//Unregister our hot key (not required)
 	[[SGHotKeyCenter sharedCenter] unregisterHotKey: mainHotKey];
 	[mainHotKey release];

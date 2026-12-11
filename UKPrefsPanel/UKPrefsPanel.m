@@ -125,7 +125,7 @@ Tab identifier  -	Image file name and toolbar item identifier.
 	NSTabViewItem	*currPage = nil;
 	
 	if( toolbar == nil )   // No toolbar yet? Create one!
-		toolbar = [[[NSToolbar alloc] initWithIdentifier:@"net.sf.Jumpcut.prefsToolbar"] autorelease];
+		toolbar = [[[NSToolbar alloc] initWithIdentifier:@"io.github.aisamxu.PastePal.prefsToolbar"] autorelease];
 	
     // Set up toolbar properties: Allow customization, give a default display mode, and remember state in user defaults 
     [toolbar setAllowsUserCustomization: YES];
@@ -219,7 +219,7 @@ of tabs for the specified identifier.
 		
 		// Set up a reasonable tooltip, and image   Note, these aren't localized, but you will likely want to localize many of the item's properties
 		[toolbarItem setToolTip: itemLabel];
-		// 旧 Jumpcut 偏好图标已移除；资源缺失时退回系统模板图标，避免工具栏空白
+		// 旧版偏好图标已移除；资源缺失时退回系统模板图标，避免工具栏空白
 		NSImage *itemImage = [NSImage imageNamed:itemIdent];
 		if ( itemImage == nil )
 			itemImage = [NSImage imageNamed:NSImageNameActionTemplate];

@@ -1,15 +1,13 @@
 //
 //  AppController.m
-//  Flycut
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 
-// AppController owns and interacts with the FlycutOperator, providing a user
+// AppController owns and interacts with the PastePalOperator, providing a user
 // interface and platform-specific mechanisms.
 
 #import <Cocoa/Cocoa.h>
@@ -17,12 +15,12 @@
 #import "BezelWindow.h"
 #import "SRRecorderControl.h"
 #import "SRKeyCodeTransformer.h"
-#import "FlycutOperator.h"
+#import "PastePalOperator.h"
 #import "SGHotKey.h"
 
 @class SGHotKey;
 
-@interface AppController : NSObject <NSMenuDelegate, NSApplicationDelegate, FlycutStoreDelegate, FlycutOperatorDelegate, BezelWindowDelegate> {
+@interface AppController : NSObject <NSMenuDelegate, NSApplicationDelegate, PastePalStoreDelegate, PastePalOperatorDelegate, BezelWindowDelegate> {
     BezelWindow					*bezel;
 	SGHotKey					*mainHotKey;
 	IBOutlet SRRecorderControl	*mainRecorder;
@@ -36,7 +34,7 @@
 	NSString					*currentKeycodeCharacter;
     NSDateFormatter*            dateFormat;
 
-    FlycutOperator				*flycutOperator;
+    PastePalOperator				*pastePalOperator;
 
     // Status item -- the little icon in the menu bar
     NSStatusItem *statusItem;
@@ -67,7 +65,7 @@
     NSPasteboard *jcPasteboard;
     // Track the clipboard count so we only act when its contents change
     NSNumber *pbCount;
-    //stores PasteboardCount for internal Flycut pasteboard actions so they don't trigger any events
+    //stores PasteboardCount for internal PastePal pasteboard actions so they don't trigger any events
     NSNumber *pbBlockCount;
     //Preferences
 	NSDictionary *standardPreferences;

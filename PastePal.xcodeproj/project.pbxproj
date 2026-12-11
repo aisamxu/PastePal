@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		1C733C6BA8B5137286074C54 /* PastePalMenuTemplate@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 088EDEEA8ECBCB4C0281E0DC /* PastePalMenuTemplate@2x.png */; };
-		1F13F5AD7FC81BE82ED73A79 /* FlycutStore.m in Sources */ = {isa = PBXBuildFile; fileRef = 77DA6B8E1CB9549B0077917F /* FlycutStore.m */; };
+		1F13F5AD7FC81BE82ED73A79 /* PastePalStore.m in Sources */ = {isa = PBXBuildFile; fileRef = 77DA6B8E1CB9549B0077917F /* PastePalStore.m */; };
 		322C1F2C24C989042FB6D64A /* PastePalMenuDisabledTemplate.png in Resources */ = {isa = PBXBuildFile; fileRef = 8726230C3045EC2D7930ECCB /* PastePalMenuDisabledTemplate.png */; };
 		67463C14AC35C9D6D6F0A0AB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5791DE45B6EDC356C30B077F /* Assets.xcassets */; };
 		77192A2A23D6EA7A00EDB9BC /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 77192A2923D6EA7A00EDB9BC /* AppDelegate.m */; };
@@ -56,14 +56,14 @@
 		77C3C1B5D202B61B12B6D134 /* PastePalTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 923417A60EE78AC3A02A2C89 /* PastePalTests.m */; };
 		5A1B2C3D4E5F60718293A502 /* PastePalImageStoreTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 5A1B2C3D4E5F60718293A501 /* PastePalImageStoreTests.m */; };
 		5A1B2C3D4E5F60718293A504 /* PastePalOperatorTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 5A1B2C3D4E5F60718293A503 /* PastePalOperatorTests.m */; };
-		5A1B2C3D4E5F60718293A505 /* FlycutOperator.m in Sources */ = {isa = PBXBuildFile; fileRef = 8D0C119E1F147E250046FAA0 /* FlycutOperator.m */; };
-		77DA6B921CB9549B0077917F /* FlycutStore.m in Sources */ = {isa = PBXBuildFile; fileRef = 77DA6B8E1CB9549B0077917F /* FlycutStore.m */; };
-		77DA6B931CB9549B0077917F /* FlycutStore.h in Headers */ = {isa = PBXBuildFile; fileRef = 77DA6B8F1CB9549B0077917F /* FlycutStore.h */; };
-		77DA6B941CB9549B0077917F /* FlycutClipping.m in Sources */ = {isa = PBXBuildFile; fileRef = 77DA6B901CB9549B0077917F /* FlycutClipping.m */; };
-		77DA6B951CB9549B0077917F /* FlycutClipping.h in Headers */ = {isa = PBXBuildFile; fileRef = 77DA6B911CB9549B0077917F /* FlycutClipping.h */; };
+		5A1B2C3D4E5F60718293A505 /* PastePalOperator.m in Sources */ = {isa = PBXBuildFile; fileRef = 8D0C119E1F147E250046FAA0 /* PastePalOperator.m */; };
+		77DA6B921CB9549B0077917F /* PastePalStore.m in Sources */ = {isa = PBXBuildFile; fileRef = 77DA6B8E1CB9549B0077917F /* PastePalStore.m */; };
+		77DA6B931CB9549B0077917F /* PastePalStore.h in Headers */ = {isa = PBXBuildFile; fileRef = 77DA6B8F1CB9549B0077917F /* PastePalStore.h */; };
+		77DA6B941CB9549B0077917F /* PastePalClipping.m in Sources */ = {isa = PBXBuildFile; fileRef = 77DA6B901CB9549B0077917F /* PastePalClipping.m */; };
+		77DA6B951CB9549B0077917F /* PastePalClipping.h in Headers */ = {isa = PBXBuildFile; fileRef = 77DA6B911CB9549B0077917F /* PastePalClipping.h */; };
 		8AF5EDC40E794B51AF92B0A2 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E4AD802A9169BE6F6E1CE41B /* XCTest.framework */; };
 		8CBD3FA275E8F1B9D6C6781C /* PastePalMenuTemplate.png in Resources */ = {isa = PBXBuildFile; fileRef = 69E2C7D750EAA2147EDCE39A /* PastePalMenuTemplate.png */; };
-		8D0C119F1F147E250046FAA0 /* FlycutOperator.m in Sources */ = {isa = PBXBuildFile; fileRef = 8D0C119E1F147E250046FAA0 /* FlycutOperator.m */; };
+		8D0C119F1F147E250046FAA0 /* PastePalOperator.m in Sources */ = {isa = PBXBuildFile; fileRef = 8D0C119E1F147E250046FAA0 /* PastePalOperator.m */; };
 		8D11072A0486CEB800E47090 /* MainMenu.xib in Resources */ = {isa = PBXBuildFile; fileRef = 29B97318FDCFA39411CA2CEA /* MainMenu.xib */; };
 		8D11072D0486CEB800E47090 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 29B97316FDCFA39411CA2CEA /* main.m */; settings = {ATTRIBUTES = (); }; };
 		8D11072F0486CEB800E47090 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */; };
@@ -71,7 +71,7 @@
 		931699F694A554BFAE579FD6 /* PastePal.icns in Resources */ = {isa = PBXBuildFile; fileRef = 2872584D5C8529EA799B7D4D /* PastePal.icns */; };
 		AABE497C09FF9CD000A6A239 /* AppController.m in Sources */ = {isa = PBXBuildFile; fileRef = AABE497B09FF9CD000A6A239 /* AppController.m */; };
 		AAFAC85F0A1BD9DD00DC6025 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AAFAC84A0A1BD9DD00DC6025 /* Carbon.framework */; };
-		CA876BEFFF3658322C081223 /* FlycutClipping.m in Sources */ = {isa = PBXBuildFile; fileRef = 77DA6B901CB9549B0077917F /* FlycutClipping.m */; };
+		CA876BEFFF3658322C081223 /* PastePalClipping.m in Sources */ = {isa = PBXBuildFile; fileRef = 77DA6B901CB9549B0077917F /* PastePalClipping.m */; };
 		DBEB0C9C1442F2AE0080D24E /* NSWindow+ULIZoomEffect.h in Headers */ = {isa = PBXBuildFile; fileRef = DBEB0C9A1442F2AE0080D24E /* NSWindow+ULIZoomEffect.h */; };
 		DBEB0C9D1442F2AE0080D24E /* NSWindow+ULIZoomEffect.m in Sources */ = {isa = PBXBuildFile; fileRef = DBEB0C9B1442F2AE0080D24E /* NSWindow+ULIZoomEffect.m */; };
 		E50469BAFCDBFC479CF2CBD1 /* PastePalMenuDisabledTemplate@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 79DF4B319A102010A1070B87 /* PastePalMenuDisabledTemplate@2x.png */; };
@@ -133,7 +133,7 @@
 		77192A2E23D6EA7B00EDB9BC /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Base.lproj/MainMenu.xib; sourceTree = "<group>"; };
 		77192A3023D6EA7B00EDB9BC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		77192A3123D6EA7B00EDB9BC /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
-		77192A3323D6EA7B00EDB9BC /* PastePalHelper.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FlycutHelper/PastePalHelper.entitlements; sourceTree = "<group>"; };
+		77192A3323D6EA7B00EDB9BC /* PastePalHelper.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PastePalHelper/PastePalHelper.entitlements; sourceTree = "<group>"; };
 		77192A3723D6EADF00EDB9BC /* ServiceManagement.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ServiceManagement.framework; path = System/Library/Frameworks/ServiceManagement.framework; sourceTree = SDKROOT; };
 		773ABFAF13E9AA1A00AE3969 /* NSWindow+TrueCenter.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "NSWindow+TrueCenter.h"; sourceTree = "<group>"; };
 		773ABFB013E9AA1A00AE3969 /* NSWindow+TrueCenter.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "NSWindow+TrueCenter.m"; sourceTree = "<group>"; };
@@ -172,14 +172,14 @@
 		77A4F3AB139BD72300F39666 /* SGKeyCombo.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SGKeyCombo.h; sourceTree = "<group>"; };
 		77A4F3AC139BD72300F39666 /* SGKeyCombo.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = SGKeyCombo.m; sourceTree = "<group>"; };
 		77AE72BC23CAE81A00F6A44B /* ApplicationServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ApplicationServices.framework; path = System/Library/Frameworks/ApplicationServices.framework; sourceTree = SDKROOT; };
-		77DA6B8E1CB9549B0077917F /* FlycutStore.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = FlycutStore.m; path = FlycutEngine/FlycutStore.m; sourceTree = SOURCE_ROOT; };
-		77DA6B8F1CB9549B0077917F /* FlycutStore.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = FlycutStore.h; path = FlycutEngine/FlycutStore.h; sourceTree = SOURCE_ROOT; };
-		77DA6B901CB9549B0077917F /* FlycutClipping.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = FlycutClipping.m; path = FlycutEngine/FlycutClipping.m; sourceTree = SOURCE_ROOT; };
-		77DA6B911CB9549B0077917F /* FlycutClipping.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = FlycutClipping.h; path = FlycutEngine/FlycutClipping.h; sourceTree = SOURCE_ROOT; };
+		77DA6B8E1CB9549B0077917F /* PastePalStore.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PastePalStore.m; path = PastePalEngine/PastePalStore.m; sourceTree = SOURCE_ROOT; };
+		77DA6B8F1CB9549B0077917F /* PastePalStore.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PastePalStore.h; path = PastePalEngine/PastePalStore.h; sourceTree = SOURCE_ROOT; };
+		77DA6B901CB9549B0077917F /* PastePalClipping.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PastePalClipping.m; path = PastePalEngine/PastePalClipping.m; sourceTree = SOURCE_ROOT; };
+		77DA6B911CB9549B0077917F /* PastePalClipping.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PastePalClipping.h; path = PastePalEngine/PastePalClipping.h; sourceTree = SOURCE_ROOT; };
 		79DF4B319A102010A1070B87 /* PastePalMenuDisabledTemplate@2x.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; name = "PastePalMenuDisabledTemplate@2x.png"; path = "Resources/PastePalMenuDisabledTemplate@2x.png"; sourceTree = "<group>"; };
 		8726230C3045EC2D7930ECCB /* PastePalMenuDisabledTemplate.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; name = PastePalMenuDisabledTemplate.png; path = Resources/PastePalMenuDisabledTemplate.png; sourceTree = "<group>"; };
-		8D0C119E1F147E250046FAA0 /* FlycutOperator.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FlycutOperator.m; sourceTree = "<group>"; };
-		8D0C11A01F147E3C0046FAA0 /* FlycutOperator.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FlycutOperator.h; sourceTree = "<group>"; };
+		8D0C119E1F147E250046FAA0 /* PastePalOperator.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = PastePalOperator.m; sourceTree = "<group>"; };
+		8D0C11A01F147E3C0046FAA0 /* PastePalOperator.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PastePalOperator.h; sourceTree = "<group>"; };
 		8D1107320486CEB800E47090 /* PastePal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; name = PastePal.app; path = PastePal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8D151CC11FAC2B38005132F0 /* acknowledgements.txt */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = acknowledgements.txt; sourceTree = "<group>"; };
 		923417A60EE78AC3A02A2C89 /* PastePalTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PastePalTests.m; sourceTree = "<group>"; };
@@ -191,8 +191,8 @@
 		DBEB0C9A1442F2AE0080D24E /* NSWindow+ULIZoomEffect.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "NSWindow+ULIZoomEffect.h"; sourceTree = "<group>"; };
 		DBEB0C9B1442F2AE0080D24E /* NSWindow+ULIZoomEffect.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "NSWindow+ULIZoomEffect.m"; sourceTree = "<group>"; };
 		E4AD802A9169BE6F6E1CE41B /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = Platforms/MacOSX.platform/Developer/Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR; };
-		5A1B2C3D4E5F60718293A401 /* PastePalImageStore.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PastePalImageStore.h; path = FlycutEngine/PastePalImageStore.h; sourceTree = SOURCE_ROOT; };
-		5A1B2C3D4E5F60718293A402 /* PastePalImageStore.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PastePalImageStore.m; path = FlycutEngine/PastePalImageStore.m; sourceTree = SOURCE_ROOT; };
+		5A1B2C3D4E5F60718293A401 /* PastePalImageStore.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PastePalImageStore.h; path = PastePalEngine/PastePalImageStore.h; sourceTree = SOURCE_ROOT; };
+		5A1B2C3D4E5F60718293A402 /* PastePalImageStore.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PastePalImageStore.m; path = PastePalEngine/PastePalImageStore.m; sourceTree = SOURCE_ROOT; };
 		5A1B2C3D4E5F60718293A405 /* ImageIO.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ImageIO.framework; path = System/Library/Frameworks/ImageIO.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -246,13 +246,13 @@
 			children = (
 				AABE497A09FF9CD000A6A239 /* AppController.h */,
 				AABE497B09FF9CD000A6A239 /* AppController.m */,
-				8D0C11A01F147E3C0046FAA0 /* FlycutOperator.h */,
-				8D0C119E1F147E250046FAA0 /* FlycutOperator.m */,
+				8D0C11A01F147E3C0046FAA0 /* PastePalOperator.h */,
+				8D0C119E1F147E250046FAA0 /* PastePalOperator.m */,
 				7761C89B139BDF12000FB3AB /* ShortcutRecorder */,
 				7761C896139BDEC4000FB3AB /* UKPrefsPanel */,
 				7761C889139BDEAF000FB3AB /* UI */,
 				7761C880139BDE94000FB3AB /* LoginItem */,
-				7761C877139BDE7F000FB3AB /* FlycutEngine */,
+				7761C877139BDE7F000FB3AB /* PastePalEngine */,
 				77A4F3A4139BD72300F39666 /* SGHotKeysLib */,
 			);
 			name = Classes;
@@ -293,7 +293,7 @@
 				080E96DDFE201D6D7F000001 /* Classes */,
 				29B97315FDCFA39411CA2CEA /* Other Sources */,
 				29B97317FDCFA39411CA2CEA /* Resources */,
-				77192A2723D6EA7A00EDB9BC /* FlycutHelper */,
+				77192A2723D6EA7A00EDB9BC /* PastePalHelper */,
 				29B97323FDCFA39411CA2CEA /* Frameworks */,
 				19C28FACFE9D520D11CA2CBB /* Products */,
 				0491066417F60D21E62E2D11 /* PastePalTests */,
@@ -342,7 +342,7 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		77192A2723D6EA7A00EDB9BC /* FlycutHelper */ = {
+		77192A2723D6EA7A00EDB9BC /* PastePalHelper */ = {
 			isa = PBXGroup;
 			children = (
 				77192A2823D6EA7A00EDB9BC /* AppDelegate.h */,
@@ -353,21 +353,21 @@
 				77192A3123D6EA7B00EDB9BC /* main.m */,
 				77192A3323D6EA7B00EDB9BC /* PastePalHelper.entitlements */,
 			);
-			path = FlycutHelper;
+			path = PastePalHelper;
 			sourceTree = "<group>";
 		};
-		7761C877139BDE7F000FB3AB /* FlycutEngine */ = {
+		7761C877139BDE7F000FB3AB /* PastePalEngine */ = {
 			isa = PBXGroup;
 			children = (
-				77DA6B8E1CB9549B0077917F /* FlycutStore.m */,
-				77DA6B8F1CB9549B0077917F /* FlycutStore.h */,
-				77DA6B901CB9549B0077917F /* FlycutClipping.m */,
-				77DA6B911CB9549B0077917F /* FlycutClipping.h */,
+				77DA6B8E1CB9549B0077917F /* PastePalStore.m */,
+				77DA6B8F1CB9549B0077917F /* PastePalStore.h */,
+				77DA6B901CB9549B0077917F /* PastePalClipping.m */,
+				77DA6B911CB9549B0077917F /* PastePalClipping.h */,
 				5A1B2C3D4E5F60718293A401 /* PastePalImageStore.h */,
 				5A1B2C3D4E5F60718293A402 /* PastePalImageStore.m */,
 			);
-			name = FlycutEngine;
-			path = FlycutEngine;
+			name = PastePalEngine;
+			path = PastePalEngine;
 			sourceTree = "<group>";
 		};
 		7761C880139BDE94000FB3AB /* LoginItem */ = {
@@ -458,11 +458,11 @@
 				7761C899139BDEC4000FB3AB /* UKPrefsPanel.h in Headers */,
 				7761C8AA139BDF12000FB3AB /* SRCommon.h in Headers */,
 				7761C8AC139BDF12000FB3AB /* SRKeyCodeTransformer.h in Headers */,
-				77DA6B951CB9549B0077917F /* FlycutClipping.h in Headers */,
+				77DA6B951CB9549B0077917F /* PastePalClipping.h in Headers */,
 				7761C8AE139BDF12000FB3AB /* SRRecorderCell.h in Headers */,
 				7761C8B0139BDF12000FB3AB /* SRRecorderControl.h in Headers */,
 				7761C8B2139BDF12000FB3AB /* SRValidator.h in Headers */,
-				77DA6B931CB9549B0077917F /* FlycutStore.h in Headers */,
+				77DA6B931CB9549B0077917F /* PastePalStore.h in Headers */,
 				773ABFB113E9AA1A00AE3969 /* NSWindow+TrueCenter.h in Headers */,
 				DBEB0C9C1442F2AE0080D24E /* NSWindow+ULIZoomEffect.h in Headers */,
 			);
@@ -622,9 +622,9 @@
 				77C3C1B5D202B61B12B6D134 /* PastePalTests.m in Sources */,
 				5A1B2C3D4E5F60718293A502 /* PastePalImageStoreTests.m in Sources */,
 				5A1B2C3D4E5F60718293A504 /* PastePalOperatorTests.m in Sources */,
-				5A1B2C3D4E5F60718293A505 /* FlycutOperator.m in Sources */,
-				CA876BEFFF3658322C081223 /* FlycutClipping.m in Sources */,
-				1F13F5AD7FC81BE82ED73A79 /* FlycutStore.m in Sources */,
+				5A1B2C3D4E5F60718293A505 /* PastePalOperator.m in Sources */,
+				CA876BEFFF3658322C081223 /* PastePalClipping.m in Sources */,
+				1F13F5AD7FC81BE82ED73A79 /* PastePalStore.m in Sources */,
 				5A1B2C3D4E5F60718293A404 /* PastePalImageStore.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -646,12 +646,12 @@
 				7761C895139BDEAF000FB3AB /* RoundRecTextField.m in Sources */,
 				7761C89A139BDEC4000FB3AB /* UKPrefsPanel.m in Sources */,
 				7761C8AB139BDF12000FB3AB /* SRCommon.m in Sources */,
-				77DA6B941CB9549B0077917F /* FlycutClipping.m in Sources */,
-				8D0C119F1F147E250046FAA0 /* FlycutOperator.m in Sources */,
+				77DA6B941CB9549B0077917F /* PastePalClipping.m in Sources */,
+				8D0C119F1F147E250046FAA0 /* PastePalOperator.m in Sources */,
 				7761C8AD139BDF12000FB3AB /* SRKeyCodeTransformer.m in Sources */,
 				7761C8AF139BDF12000FB3AB /* SRRecorderCell.m in Sources */,
 				7761C8B1139BDF12000FB3AB /* SRRecorderControl.m in Sources */,
-				77DA6B921CB9549B0077917F /* FlycutStore.m in Sources */,
+				77DA6B921CB9549B0077917F /* PastePalStore.m in Sources */,
 				5A1B2C3D4E5F60718293A403 /* PastePalImageStore.m in Sources */,
 				7761C8B3139BDF12000FB3AB /* SRValidator.m in Sources */,
 				773ABFB213E9AA1A00AE3969 /* NSWindow+TrueCenter.m in Sources */,
@@ -736,7 +736,7 @@
 				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
 				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
-				CODE_SIGN_ENTITLEMENTS = FlycutHelper/PastePalHelper.entitlements;
+				CODE_SIGN_ENTITLEMENTS = PastePalHelper/PastePalHelper.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -752,7 +752,7 @@
 				);
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-				INFOPLIST_FILE = FlycutHelper/Info.plist;
+				INFOPLIST_FILE = PastePalHelper/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 10.13;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
@@ -779,7 +779,7 @@
 				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
 				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
-				CODE_SIGN_ENTITLEMENTS = FlycutHelper/PastePalHelper.entitlements;
+				CODE_SIGN_ENTITLEMENTS = PastePalHelper/PastePalHelper.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -790,7 +790,7 @@
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-				INFOPLIST_FILE = FlycutHelper/Info.plist;
+				INFOPLIST_FILE = PastePalHelper/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 10.13;
 				MTL_ENABLE_DEBUG_INFO = NO;
@@ -824,7 +824,7 @@
 				GCC_PREFIX_HEADER = PastePal_Prefix.pch;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					DEBUG,
-					FLYCUT_MAC,
+					PASTEPAL_MAC,
 				);
 				INFOPLIST_FILE = Info.plist;
 				INSTALL_PATH = /Applications;
@@ -858,7 +858,7 @@
 				GCC_MODEL_TUNING = G5;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = PastePal_Prefix.pch;
-				GCC_PREPROCESSOR_DEFINITIONS = FLYCUT_MAC;
+				GCC_PREPROCESSOR_DEFINITIONS = PASTEPAL_MAC;
 				INFOPLIST_FILE = Info.plist;
 				INSTALL_PATH = /Applications;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";

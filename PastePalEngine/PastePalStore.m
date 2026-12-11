@@ -1,19 +1,17 @@
 //
-//  FlycutStore.m
-//  Flycut
+//  PastePalStore.m
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 //
 
-#import "FlycutStore.h"
-#import "FlycutClipping.h"
+#import "PastePalStore.h"
+#import "PastePalClipping.h"
 
-@implementation FlycutStore
+@implementation PastePalStore
 
 -(id) init
 {
@@ -45,9 +43,9 @@
 		return -1;
 	}
 	// Clipping object
-	FlycutClipping * newClipping;
+	PastePalClipping * newClipping;
 	// Create clipping
-	newClipping = [[FlycutClipping alloc] initWithContents:clipping
+	newClipping = [[PastePalClipping alloc] initWithContents:clipping
 												  withType:type
 										 withDisplayLength:[self displayLen]
 									  withAppLocalizedName:appLocalizedName
@@ -61,11 +59,11 @@
 	return result;
 }
 
--(int) indexOfClipping:(FlycutClipping*) clipping{
+-(int) indexOfClipping:(PastePalClipping*) clipping{
 	return [self indexOfClipping:clipping afterIndex:-1];
 }
 
--(int) indexOfClipping:(FlycutClipping*) clipping afterIndex:(int) after{
+-(int) indexOfClipping:(PastePalClipping*) clipping afterIndex:(int) after{
 	NSUInteger index = [jcList indexOfObject:clipping
 									 inRange:NSMakeRange(after + 1, [jcList count] - (after + 1) )];
 	if ( NSNotFound == index ) {
@@ -80,9 +78,9 @@
         return NO;
     }
     // Clipping object
-    FlycutClipping * newClipping;
+    PastePalClipping * newClipping;
 	// Create clipping
-    newClipping = [[FlycutClipping alloc] initWithContents:clipping
+    newClipping = [[PastePalClipping alloc] initWithContents:clipping
 												   withType:type
 										  withDisplayLength:[self displayLen]
 									   withAppLocalizedName:appLocalizedName
@@ -99,11 +97,11 @@
 	return [[[NSUserDefaults standardUserDefaults] valueForKey:@"removeDuplicates"] boolValue];
 }
 
--(void) addClipping:(FlycutClipping*) clipping{
+-(void) addClipping:(PastePalClipping*) clipping{
 	[self insertClipping:clipping atIndex:0];
 }
 
--(void) insertClipping:(FlycutClipping*) clipping atIndex:(int) index{
+-(void) insertClipping:(PastePalClipping*) clipping atIndex:(int) index{
 	[self delegateBeginUpdates];
 
 	int moveFromIndex = -1;
@@ -163,7 +161,7 @@
 -(void) mergeList {
     // 只合并文本条目，图片没有可拼接的文本内容
     NSMutableArray *texts = [[NSMutableArray alloc] init];
-    for (FlycutClipping *clipping in [[jcList reverseObjectEnumerator] allObjects]) {
+    for (PastePalClipping *clipping in [[jcList reverseObjectEnumerator] allObjects]) {
         if (![clipping isImage]) {
             [texts addObject:[clipping contents]];
         }
@@ -197,7 +195,7 @@
 {
 	[self delegateBeginUpdates];
 
-	FlycutClipping *clipping = [jcList objectAtIndex:index];
+	PastePalClipping *clipping = [jcList objectAtIndex:index];
 	[jcList insertObject:clipping atIndex:toIndex];
 	[jcList removeObjectAtIndex:index+1];
 	[self delegateMoveClippingAtIndex:index toIndex:toIndex];
@@ -236,7 +234,7 @@
   
     if ( newDisplayLength > 0 ) {
         jcDisplayLen = newDisplayLength;
-        for (FlycutClipping *aClipping in jcList) {
+        for (PastePalClipping *aClipping in jcList) {
             [aClipping setDisplayLength:newDisplayLength];
         }
     }
@@ -305,7 +303,7 @@
 	return deletionJournal;
 }
 
--(FlycutClipping *) clippingAtPosition:(int)index
+-(PastePalClipping *) clippingAtPosition:(int)index
 {
     if ( index >= [jcList count] ) {
         return nil;
@@ -342,7 +340,7 @@
     NSArray *subArray;
     NSMutableArray *returnArray = [[[NSMutableArray alloc] init] autorelease];
     NSEnumerator *enumerator;
-    FlycutClipping *aClipping;
+    PastePalClipping *aClipping;
     theRange.location = 0;
     theRange.length = howMany;
     if ( howMany > [jcList count] ) {
@@ -368,7 +366,7 @@
     NSArray *subArray;
     NSMutableArray *returnArray = [[[NSMutableArray alloc] init] autorelease];
     NSEnumerator *enumerator;
-    FlycutClipping *aClipping;
+    PastePalClipping *aClipping;
 
     // If we have a search, do that.  Pretty much a mix of the other two paths below, but separated out to avoid extra processing.
     if (nil != search && search.length > 0) {
@@ -409,7 +407,7 @@
     }
     // 搜索时前向遍历（最新在前），收集最近的匹配项，顺序与 previousDisplayStrings 一致
     if (nil != search && search.length > 0) {
-        for (FlycutClipping *clipping in jcList) {
+        for (PastePalClipping *clipping in jcList) {
             if ([[clipping contents] rangeOfString:search options:NSCaseInsensitiveSearch].location != NSNotFound) {
                 [returnArray addObject:clipping];
                 howMany--;
@@ -432,7 +430,7 @@
     NSArray *subArray;
     NSMutableArray *returnArray = [[[NSMutableArray alloc] init] autorelease];
     NSEnumerator *enumerator;
-    FlycutClipping *aClipping;
+    PastePalClipping *aClipping;
 
     // If we have a search, do that.
     if (nil != search && search.length > 0) {

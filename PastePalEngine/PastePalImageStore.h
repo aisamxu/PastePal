@@ -8,7 +8,7 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 
-@class FlycutClipping;
+@class PastePalClipping;
 
 @interface PastePalImageStore : NSObject {
 // 图片文件根目录，默认 ~/Library/Application Support/PastePal/Images
@@ -34,16 +34,16 @@
 
 // 原子写入，返回文件名；相同 hash 已存在时直接复用
 -(NSString *) saveData:(NSData *)data hash:(NSString *)hash uti:(NSString *)uti error:(NSError **)error;
--(NSData *) dataForClipping:(FlycutClipping *)clipping;
+-(NSData *) dataForClipping:(PastePalClipping *)clipping;
 -(BOOL) fileExistsForImageFile:(NSString *)file;
 -(NSString *) pathForImageFile:(NSString *)file;
 
 // 生成等比缩略图/预览图；maxPixelSize 为最大边长（像素）
--(NSImage *) thumbnailForClipping:(FlycutClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
--(NSImage *) imageForClipping:(FlycutClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
+-(NSImage *) thumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
+-(NSImage *) imageForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
 
 // 返回 类型 -> NSData 的粘贴板表示，包含 PNG/TIFF/JPEG/HEIC 中可成功生成的格式
--(NSDictionary *) pasteboardRepresentationsForClipping:(FlycutClipping *)clipping;
+-(NSDictionary *) pasteboardRepresentationsForClipping:(PastePalClipping *)clipping;
 
 // mark-and-sweep：删除不被引用的图片文件；minimumAge 用于避开正在写入的新文件
 -(void) deleteUnreferencedFilesKeepingHashes:(NSSet *)hashes olderThan:(NSTimeInterval)minimumAge;
