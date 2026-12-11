@@ -3,7 +3,7 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.1 - 2026-12-11
 
 ### Added
 
@@ -29,7 +29,7 @@ All notable changes to PastePal are documented here. The project follows
   empty state.
 - The bezel no longer shows page numbers or a width/height slider; Appearance
   keeps transparency and menu-bar icon options only.
-- All Flycut-prefixed classes, files, and directories use PastePal names.
+- All application, engine, and UI names use the PastePal prefix.
 - The app copyright is now "Copyright © 2026 PastePal contributors."
 
 ## 1.0.1 - 2026-12-04
