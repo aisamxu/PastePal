@@ -1476,9 +1476,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     }
     NSUInteger relevant = [theEvent modifierFlags] &
         (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask | NSShiftKeyMask);
-    // 未录制修饰键时允许 Shift（/ 键在美式布局上 Shift 后是 ?）
+    // 未录制修饰键时允许 Shift（/ 键在美式布局上 Shift 后是 ?），
+    // 也允许 Command：⇧⌘V 唤出后用户往往仍按着修饰键，
+    // 此时按 / 必须能进入搜索并锁存焦点，否则一松开修饰键浮窗就粘贴关闭。
     if ( expected == 0 ) {
-        return (relevant & (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask)) == 0;
+        return (relevant & (NSAlternateKeyMask | NSControlKeyMask)) == 0;
     }
     return relevant == expected;
 }
@@ -1836,6 +1838,12 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     if ([bezel respondsToSelector:@selector(setCollectionBehavior:)])
         [bezel setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces];
     [bezel makeKeyAndOrderFront:self];
+    // 窗口成为 key 后 AppKit 会重新选中搜索框；这里显式失焦，
+    // 保证唤出时方向键直接切换列表，搜索框只在按 / 或点击时聚焦。
+    // 自动聚焦还可能触发 begin editing 锁存，一并清掉，
+    // 否则松开 ⌘ 时不会按旧行为粘贴当前条目。
+    [bezel unfocusSearchField];
+    [bezelFocusState reset];
 }
 
 - (void) hideBezel
