@@ -19,16 +19,57 @@
 #import "NSWindow+ULIZoomEffect.h"
 #import "PastePalImageStore.h"
 #import "PastePalClipping.h"
+#import "PastePalClipping+Bezel.h"
+#import "PastePalBezelModel.h"
+#import "PastePalBezelFocusState.h"
+#import "UKPrefsPanel.h"
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import <CoreServices/CoreServices.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <Carbon/Carbon.h>
 
+// 新界面文案先以英文默认值运行，阶段 4 由 Localizable.strings 提供中文
+static NSString *PastePalLocalized(NSString *key, NSString *fallback)
+{
+    return NSLocalizedStringWithDefaultValue(key, nil, [NSBundle mainBundle], fallback, @"");
+}
+
 @interface AppController ()
 -(void)buildImageHistoryPreferenceRow;
+-(void)buildBezelPreferencePanel;
+-(void)buildBezelPreferenceRowsInBox:(NSBox *)box;
 -(IBAction)setImageHistoryMaxBytes:(id)sender;
 -(void)addClippingToPasteboard:(PastePalClipping *)clipping;
 -(void)addImageToPasteboard:(PastePalClipping *)clipping;
+
+// 浮窗数据编排
+-(NSArray *)currentStoreClippings;
+-(void)refreshBezelFromModel;
+-(void)syncStackPositionWithSelection;
+-(void)moveSelectionByItems:(NSInteger)delta wrap:(BOOL)wrap;
+-(void)moveSelectionByPages:(NSInteger)pages;
+-(void)pasteSelectedClipping;
+-(void)pasteVisibleSlot:(NSInteger)slot;
+-(void)deleteSelectedClipping;
+-(void)favoriteSelectedClipping;
+-(void)cancelBezelSearchOrClose;
+-(void)beginBezelSearch;
+-(BOOL)isSearchHotkeyEvent:(NSEvent *)theEvent;
+
+// 预览
+-(void)togglePreviewForSelected;
+-(void)refreshPreviewAfterSelection;
+-(NSArray *)previewDetailsForClipping:(PastePalClipping *)clipping;
+-(NSString *)formatNameForUTI:(NSString *)uti;
+
+// 「浮窗」偏好页
+-(IBAction)setBezelTruncationMode:(id)sender;
+-(IBAction)setBezelRowDensity:(id)sender;
+-(IBAction)toggleBezelSourceIcon:(id)sender;
+-(IBAction)toggleBezelAutoScroll:(id)sender;
+-(IBAction)resetBezelPreferences:(id)sender;
+-(void)applyBezelPreferenceControls;
 @end
 
 // 在视图树中递归查找指定类型的子视图，用于在不改 XIB 的情况下注入图片设置
@@ -97,6 +138,22 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         @"saveForgottenFavorites",
         [NSNumber numberWithBool:NO],
         @"suppressAccessibilityAlert",
+        // 多行浮窗显示偏好
+        [NSNumber numberWithInt:1],
+        @"bezelTruncationMode",      // 0 中间截断，1 尾部截断
+        [NSNumber numberWithInt:0],
+        @"bezelRowDensity",          // 0 舒适，1 紧凑
+        [NSNumber numberWithBool:YES],
+        @"bezelShowSourceIcon",
+        [NSNumber numberWithBool:YES],
+        @"bezelAutoScrollSelection",
+        [NSDictionary dictionaryWithObjectsAndKeys:
+            [NSNumber numberWithInt:44], @"keyCode",   // US 布局的 / 键
+            [NSNumber numberWithInt:0], @"modifierFlags",
+            nil],
+        @"ShortcutRecorder searchHotkey",
+        @"system",
+        @"preferredLanguage",
         nil]];
 
 	// 菜单刷新队列使用唯一的 C 字符串标识，避免误用 Objective-C 字面量
@@ -125,6 +182,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void)awakeFromNib
 {
 	[self buildAppearancesPreferencePanel];
+	[self buildBezelPreferencePanel];
 
 	// We no longer get autosave from ShortcutRecorder, so let's set the recorder by hand
 	if ( [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"ShortcutRecorder mainHotkey"] ) {
@@ -132,6 +190,19 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 												 [[[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"ShortcutRecorder mainHotkey"] objectForKey:@"modifierFlags"] intValue] )
 		];
 	};
+
+	// 搜索快捷键默认 /；允许无修饰键录制，才能录到单个字符
+	if ( searchRecorder != nil ) {
+		NSDictionary *searchCombo = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"ShortcutRecorder searchHotkey"];
+		if ( searchCombo != nil ) {
+			[searchRecorder setKeyCombo:SRMakeKeyCombo([[searchCombo objectForKey:@"keyCode"] intValue],
+													   [[searchCombo objectForKey:@"modifierFlags"] intValue])];
+		}
+		[searchRecorder setDelegate:self];
+		[searchRecorder setAllowsKeyOnly:YES escapeKeysRecord:NO];
+	}
+
+	bezelFocusState = [[PastePalBezelFocusState alloc] initWithSticky:[[NSUserDefaults standardUserDefaults] boolForKey:@"stickyBezel"]];
 
 	// Initialize the PastePalOperator
 	pastePalOperator = [[PastePalOperator alloc] init];
@@ -146,8 +217,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	// Operator 已注册图片容量默认值，此时再注入 General 面板的容量输入行
 	[self buildImageHistoryPreferenceRow];
 
-    [bezel setColor:NO];
-    
 	// Set up the bezel window
 	[self setupBezel:nil];
 
@@ -352,35 +421,14 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	[bezel setAlpha:[sender floatValue]];
 }
 
--(IBAction) setBezelWidth:(id)sender
-{
-    NSSize bezelSize = NSMakeSize([sender floatValue], bezel.frame.size.height);
-	NSRect windowFrame = NSMakeRect( 0, 0, bezelSize.width, bezelSize.height);
-	[bezel setFrame:windowFrame display:NO];
-    [bezel trueCenter];
-}
-
--(IBAction) setBezelHeight:(id)sender
-{
-    NSSize bezelSize = NSMakeSize(bezel.frame.size.width, [sender floatValue]);
-	NSRect windowFrame = NSMakeRect( 0, 0, bezelSize.width, bezelSize.height);
-	[bezel setFrame:windowFrame display:NO];
-    [bezel trueCenter];
-}
-
 -(IBAction) setupBezel:(id)sender
 {
-    NSRect windowFrame = NSMakeRect(0, 0,
-                                    [[NSUserDefaults standardUserDefaults] floatForKey:@"bezelWidth"],
-                                    [[NSUserDefaults standardUserDefaults] floatForKey:@"bezelHeight"]);
-    bezel = [[BezelWindow alloc] initWithContentRect:windowFrame
-                                           styleMask:NSBorderlessWindowMask
-                                             backing:NSBackingStoreBuffered
-                                               defer:NO
-                                          showSource:[[NSUserDefaults standardUserDefaults] boolForKey:@"displayClippingSource"]];
+    // 新浮窗尺寸由内容状态决定（列表/搜索/空结果/预览），这里给固定初始尺寸
+    NSRect windowFrame = NSMakeRect(0, 0, 872, 642);
+    bezel = [[BezelWindow alloc] initWithContentRect:windowFrame];
 
     [bezel trueCenter];
-    [bezel setDelegate:self];
+    [bezel setBezelDelegate:self];
 }
 
 -(IBAction) switchMenuIcon:(id)sender
@@ -435,6 +483,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 			}
 		}
 	}
+	return setRemember;
 }
 
 -(IBAction) setFavoritesRememberNumPref:(id)sender
@@ -564,8 +613,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 -(void) buildAppearancesPreferencePanel
 {
-	NSRect screenFrame = [[NSScreen mainScreen] frame];
-
 	int nextYMax = -1;
 	NSView *row = [self preferencePanelSliderRowForText:@"Bezel transparency"
 											 withTicks:16
@@ -576,30 +623,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 											 frameMaxY:nextYMax
 											   binding:@"bezelAlpha"
 												action:@selector(setBezelAlpha:)];
-	[appearancePanel addSubview:row];
-	nextYMax = row.frame.origin.y;
-
-	row = [self preferencePanelSliderRowForText:@"Bezel width"
-									  withTicks:50
-										minText:@"Smaller"
-										maxText:@"Bigger"
-									   minValue:200
-									   maxValue:screenFrame.size.width
-									  frameMaxY:nextYMax
-										binding:@"bezelWidth"
-										 action:@selector(setBezelWidth:)];
-	[appearancePanel addSubview:row];
-	nextYMax = row.frame.origin.y;
-
-	row = [self preferencePanelSliderRowForText:@"Bezel height"
-									  withTicks:50
-										minText:@"Smaller"
-										maxText:@"Bigger"
-									   minValue:200
-									   maxValue:screenFrame.size.height
-									  frameMaxY:nextYMax
-										binding:@"bezelHeight"
-										 action:@selector(setBezelHeight:)];
 	[appearancePanel addSubview:row];
 	nextYMax = row.frame.origin.y;
 
@@ -620,12 +643,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 //	[appearancePanel addSubview:row];
 //	nextYMax = row.frame.origin.y;
 
-    row = [self preferencePanelCheckboxRowForText:@"Show clipping source app and time"
-                                        frameMaxY:nextYMax
-                                          binding:@"displayClippingSource"
-                                           action:@selector(setupBezel:)];
-    [appearancePanel addSubview:row];
-    nextYMax = row.frame.origin.y;
 #ifdef SANDBOXING
     // Hide the Save Clippings preferences. These work fine when sandboxed. They just save to somwehere under ~/Library/Containers. If SANDBOXING isn't set, automatic saving of forgotten clippings will go somewhere under ~/Library/Containers while manual saving (s or S in the bezel) will open an NSSavePanel to prompt the user to pick.
     forgottenItemLabel.hidden = YES;
@@ -643,6 +660,193 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         autoSaveToLocationButton.enabled = NO;
         [autoSaveToLocationButton setTitle:@"App Sandbox"];
     }
+}
+
+-(NSTextField *)bezelPreferenceLabel:(NSString *)text frame:(NSRect)frame bold:(BOOL)bold
+{
+    NSTextField *label = [[NSTextField alloc] initWithFrame:frame];
+    [label setStringValue:text];
+    [label setEditable:NO];
+    [label setSelectable:NO];
+    [label setBordered:NO];
+    [label setDrawsBackground:NO];
+    [label setFont:(bold ? [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium]
+                         : [NSFont systemFontOfSize:11.0])];
+    [label setTextColor:(bold ? [NSColor labelColor] : [NSColor secondaryLabelColor])];
+    return [label autorelease];
+}
+
+-(void) buildBezelPreferencePanel
+{
+    NSTabView *tabView = (NSTabView *)PastePalFindSubviewOfClass([prefsPanel contentView], [NSTabView class]);
+    if (!tabView) {
+        return;
+    }
+    NSString *identifier = @"io.github.aisamxu.PastePal.preferences.bezel";
+    for (NSTabViewItem *existing in [tabView tabViewItems]) {
+        if ([[existing identifier] isEqualToString:identifier]) {
+            return;
+        }
+    }
+
+    NSView *itemView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 507, 430)];
+    NSBox *box = [[NSBox alloc] initWithFrame:NSMakeRect(0, 0, 502, 430)];
+    [box setTitlePosition:NSNoTitle];
+    [box setBorderType:NSNoBorder];
+    [itemView addSubview:box];
+    [self buildBezelPreferenceRowsInBox:box];
+
+    NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:identifier];
+    [item setLabel:PastePalLocalized(@"prefs.tab.bezel", @"Bezel")];
+    [item setView:itemView];
+
+    NSInteger insertIndex = MIN(3, [tabView numberOfTabViewItems]);
+    [tabView insertTabViewItem:item atIndex:insertIndex];
+
+    [item release];
+    [box release];
+    [itemView release];
+
+    // UKPrefsPanel 可能先于 AppController awake；若已建好工具栏则重建以包含新页
+    if ([UKPrefsPanel sharedPanel] != nil) {
+        [[UKPrefsPanel sharedPanel] reloadTabs];
+    }
+}
+
+-(void) buildBezelPreferenceRowsInBox:(NSBox *)box
+{
+    NSView *content = [box contentView];
+    CGFloat height = [content bounds].size.height;
+    if (height < 300.0) {
+        height = 430.0;
+    }
+
+    [content addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.truncation", @"Long text truncation:")
+                                            frame:NSMakeRect(14, height - 84, 150, 18)
+                                             bold:YES]];
+    bezelTruncationControl = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(170, height - 88, 180, 24)];
+    [bezelTruncationControl setSegmentCount:2];
+    [bezelTruncationControl setSegmentStyle:NSSegmentStyleRounded];
+    [bezelTruncationControl setLabel:PastePalLocalized(@"prefs.bezel.truncation.middle", @"Middle") forSegment:0];
+    [bezelTruncationControl setLabel:PastePalLocalized(@"prefs.bezel.truncation.tail", @"Tail") forSegment:1];
+    [bezelTruncationControl setTarget:self];
+    [bezelTruncationControl setAction:@selector(setBezelTruncationMode:)];
+    [content addSubview:bezelTruncationControl];
+    [bezelTruncationControl release];
+
+    [content addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.density", @"Row density:")
+                                            frame:NSMakeRect(14, height - 124, 150, 18)
+                                             bold:YES]];
+    bezelRowDensityControl = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(170, height - 128, 180, 24)];
+    [bezelRowDensityControl setSegmentCount:2];
+    [bezelRowDensityControl setSegmentStyle:NSSegmentStyleRounded];
+    [bezelRowDensityControl setLabel:PastePalLocalized(@"prefs.bezel.density.comfortable", @"Comfortable") forSegment:0];
+    [bezelRowDensityControl setLabel:PastePalLocalized(@"prefs.bezel.density.compact", @"Compact") forSegment:1];
+    [bezelRowDensityControl setTarget:self];
+    [bezelRowDensityControl setAction:@selector(setBezelRowDensity:)];
+    [content addSubview:bezelRowDensityControl];
+    [bezelRowDensityControl release];
+
+    bezelSourceIconCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(14, height - 162, 420, 20)];
+    [bezelSourceIconCheckbox setButtonType:NSSwitchButton];
+    [bezelSourceIconCheckbox setTitle:PastePalLocalized(@"prefs.bezel.sourceIcon", @"Show source app icon")];
+    [bezelSourceIconCheckbox setTarget:self];
+    [bezelSourceIconCheckbox setAction:@selector(toggleBezelSourceIcon:)];
+    [content addSubview:bezelSourceIconCheckbox];
+    [bezelSourceIconCheckbox release];
+
+    bezelAutoScrollCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(14, height - 192, 420, 20)];
+    [bezelAutoScrollCheckbox setButtonType:NSSwitchButton];
+    [bezelAutoScrollCheckbox setTitle:PastePalLocalized(@"prefs.bezel.autoScroll", @"Auto-scroll selection into view")];
+    [bezelAutoScrollCheckbox setTarget:self];
+    [bezelAutoScrollCheckbox setAction:@selector(toggleBezelAutoScroll:)];
+    [content addSubview:bezelAutoScrollCheckbox];
+    [bezelAutoScrollCheckbox release];
+
+    NSTextField *note = [self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.scrollingNote", @"Continuous scrolling with a fixed 10-row viewport — no paging.")
+                                            frame:NSMakeRect(14, height - 236, 450, 34)
+                                             bold:NO];
+    [note setFont:[NSFont systemFontOfSize:10.5]];
+    [content addSubview:note];
+
+    [content addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.searchHotkey", @"Focus search:")
+                                            frame:NSMakeRect(14, height - 284, 150, 18)
+                                             bold:YES]];
+    searchRecorder = [[SRRecorderControl alloc] initWithFrame:NSMakeRect(170, height - 288, 180, 24)];
+    [searchRecorder setAllowsKeyOnly:YES escapeKeysRecord:NO];
+    [searchRecorder setDelegate:self];
+    [content addSubview:searchRecorder];
+
+    NSTextField *hint = [self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.searchHint", @"Press the shortcut to focus the search field. Default: /")
+                                            frame:NSMakeRect(14, height - 320, 450, 30)
+                                             bold:NO];
+    [hint setFont:[NSFont systemFontOfSize:10.5]];
+    [content addSubview:hint];
+
+    NSButton *resetButton = [[NSButton alloc] initWithFrame:NSMakeRect(14, 14, 150, 28)];
+    [resetButton setTitle:PastePalLocalized(@"prefs.bezel.reset", @"Restore Defaults")];
+    [resetButton setBezelStyle:NSBezelStyleRounded];
+    [resetButton setTarget:self];
+    [resetButton setAction:@selector(resetBezelPreferences:)];
+    [content addSubview:resetButton];
+    [resetButton release];
+
+    [self applyBezelPreferenceControls];
+}
+
+-(void) applyBezelPreferenceControls
+{
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [bezelTruncationControl setSelectedSegment:([defaults integerForKey:@"bezelTruncationMode"] == 0 ? 0 : 1)];
+    [bezelRowDensityControl setSelectedSegment:([defaults integerForKey:@"bezelRowDensity"] == 1 ? 1 : 0)];
+    [bezelSourceIconCheckbox setState:([defaults boolForKey:@"bezelShowSourceIcon"] ? NSOnState : NSOffState)];
+    [bezelAutoScrollCheckbox setState:([defaults boolForKey:@"bezelAutoScrollSelection"] ? NSOnState : NSOffState)];
+}
+
+-(IBAction)setBezelTruncationMode:(id)sender
+{
+    NSInteger mode = ([sender selectedSegment] == 0 ? 0 : 1);
+    [[NSUserDefaults standardUserDefaults] setInteger:mode forKey:@"bezelTruncationMode"];
+    [bezel reloadPreferences];
+}
+
+-(IBAction)setBezelRowDensity:(id)sender
+{
+    NSInteger density = ([sender selectedSegment] == 1 ? 1 : 0);
+    [[NSUserDefaults standardUserDefaults] setInteger:density forKey:@"bezelRowDensity"];
+    [bezel reloadPreferences];
+}
+
+-(IBAction)toggleBezelSourceIcon:(id)sender
+{
+    BOOL enabled = ([sender state] == NSOnState);
+    [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:@"bezelShowSourceIcon"];
+    [bezel reloadPreferences];
+}
+
+-(IBAction)toggleBezelAutoScroll:(id)sender
+{
+    BOOL enabled = ([sender state] == NSOnState);
+    [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:@"bezelAutoScrollSelection"];
+    [bezel reloadPreferences];
+}
+
+-(IBAction)resetBezelPreferences:(id)sender
+{
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setInteger:1 forKey:@"bezelTruncationMode"];
+    [defaults setInteger:0 forKey:@"bezelRowDensity"];
+    [defaults setBool:YES forKey:@"bezelShowSourceIcon"];
+    [defaults setBool:YES forKey:@"bezelAutoScrollSelection"];
+    NSDictionary *searchCombo = [NSDictionary dictionaryWithObjectsAndKeys:
+                                 [NSNumber numberWithInt:44], @"keyCode",
+                                 [NSNumber numberWithInt:0], @"modifierFlags", nil];
+    [defaults setObject:searchCombo forKey:@"ShortcutRecorder searchHotkey"];
+    if (searchRecorder != nil) {
+        [searchRecorder setKeyCombo:SRMakeKeyCombo(44, 0)];
+    }
+    [self applyBezelPreferenceControls];
+    [bezel reloadPreferences];
 }
 
 -(void) buildImageHistoryPreferenceRow
@@ -757,7 +961,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 {
     if ([pastePalOperator restoreStashedStore])
     {
-        [bezel setColor:NO];
         [self updateBezel];
     }
 }
@@ -772,7 +975,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	} else {
 		[self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
 	}
-    [self restoreStashedStoreAndUpdate];
 }
 
 - (void)moveItemAtStackPositionToTopOfStack
@@ -804,13 +1006,17 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)metaKeysReleased
 {
-	if ( ! isBezelPinned ) {
+	if ( ! isBezelPinned && [bezelFocusState shouldPasteOnModifierRelease] ) {
 		[self pasteFromStack];
 	}
 }
 
 - (void)windowDidResignKey:(NSNotification *)notification {
-	if ( isBezelPinned ) {
+	if ( ! isBezelDisplayed ) {
+		return;
+	}
+	// 聚焦搜索是一次性固定；点击外部与 sticky 一样关闭
+	if ( isBezelPinned || [bezelFocusState isLatched] ) {
 		[self hideApp];
 	}
 }
@@ -1003,130 +1209,420 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     });
 }
 
-- (void)processBezelKeyDown:(NSEvent *)theEvent {
-	int newStackPosition;
-	// AppControl should only be getting these directly from bezel via delegation
-	if ([theEvent type] == NSKeyDown) {
-		if ([theEvent keyCode] == [mainRecorder keyCombo].code ) {
-			if ([theEvent modifierFlags] & NSShiftKeyMask) [self stackUp];
-			 else [self stackDown];
-			return;
-		}
-		unichar pressed = [[theEvent charactersIgnoringModifiers] characterAtIndex:0];
-        NSUInteger modifiers = [theEvent modifierFlags];
-		switch (pressed) {
-			case 0x1B:
-				[self hideApp];
-				break;
-            case 0xD: // Enter or Return
-				[self pasteFromStack];
-				break;
-			case 0x3:
-                [self moveItemAtStackPositionToTopOfStack];
-                break;
-            case 0x2C: // Comma
-                if ( modifiers & NSCommandKeyMask ) {
-                    [self showPreferencePanel:nil];
-                }
-                break;
-			case NSUpArrowFunctionKey: 
-			case NSLeftArrowFunctionKey: 
-            case 0x6B: // k
-				[self stackUp];
-				break;
-			case NSDownArrowFunctionKey: 
-			case NSRightArrowFunctionKey:
-            case 0x6A: // j
-				[self stackDown];
-				break;
-            case NSHomeFunctionKey:
-				if ( [pastePalOperator setStackPositionToFirstItem] ) {
-					[self updateBezel];
-				}
-				break;
-            case NSEndFunctionKey:
-				if ( [pastePalOperator setStackPositionToLastItem] ) {
-					[self updateBezel];
-				}
-				break;
-            case NSPageUpFunctionKey:
-				if ( [pastePalOperator setStackPositionToTenMoreRecent] ) {
-					[self updateBezel];
-				}
-				break;
-			case NSPageDownFunctionKey:
-				if ( [pastePalOperator setStackPositionToTenLessRecent] ) {
-                    [self updateBezel];
-                }
-				break;
-			case NSBackspaceCharacter:
-            case NSDeleteCharacter:
-                if ( [pastePalOperator clearItemAtStackPosition] ) {
-                    [self updateBezel];
-                    [self updateMenu];
-                }
-                break;
-            case NSDeleteFunctionKey: break;
-			case 0x30: case 0x31: case 0x32: case 0x33: case 0x34: 				// Numeral 
-			case 0x35: case 0x36: case 0x37: case 0x38: case 0x39:
-				// We'll currently ignore the possibility that the user wants to do something with shift.
-				// First, let's set the new stack count to "10" if the user pressed "0"
-				newStackPosition = pressed == 0x30 ? 9 : [[NSString stringWithCharacters:&pressed length:1] intValue] - 1;
-				if ( [pastePalOperator setStackPositionTo: newStackPosition] ) {
-					[self fillBezel];
-				}
-				break;
-            case 's': case 'S': // Save / Save-and-delete
-                {
-                    bool success = [pastePalOperator saveFromStack];
-                    [self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
-                    [self restoreStashedStoreAndUpdate];
+- (BOOL)processBezelKeyEquivalent:(NSEvent *)theEvent
+{
+    NSUInteger modifiers = [theEvent modifierFlags];
+    if ( (modifiers & NSCommandKeyMask) == 0 ) {
+        return NO;
+    }
+    NSString *characters = [theEvent charactersIgnoringModifiers];
+    if ( [characters length] != 1 ) {
+        return NO;
+    }
+    unichar pressed = [characters characterAtIndex:0];
+    if ( pressed >= '0' && pressed <= '9' ) {
+        // ⌘1–9 对应当前可见第 1–9 条，⌘0 对应第 10 条
+        NSInteger slot = (pressed == '0') ? 9 : (NSInteger)(pressed - '1');
+        [self pasteVisibleSlot:slot];
+        return YES;
+    }
+    if ( pressed == ',' ) {
+        [self showPreferencePanel:nil];
+        return YES;
+    }
+    return NO;
+}
 
-                    if ( success ) {
-                        if ( modifiers & NSShiftKeyMask ) {
-                            [pastePalOperator clearItemAtStackPosition];
-                            [self updateBezel];
-                            [self updateMenu];
-                        }
-                    }
-                }
-                break;
-            case 'f':
-                [pastePalOperator toggleToFromFavoritesStore];
-                [bezel setColor:[pastePalOperator favoritesStoreIsSelected]];
-                [self updateBezel];
-                [self hideBezel];
-                [self showBezel];
-                break;
-            case 'F':
-                if ( [pastePalOperator saveFromStackToFavorites] )
-                {
-                    [self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
-                    [self restoreStashedStoreAndUpdate];
-                    [self updateBezel];
-                    [self updateMenu];
-                }
+- (void)processBezelKeyDown:(NSEvent *)theEvent
+{
+    if ( [theEvent type] != NSKeyDown ) {
+        return;
+    }
 
-                [self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
-                break;
-            default: // It's not a navigation/application-defined thing, so let's figure out what to do with it.
-				DLog(@"PRESSED %d", pressed);
-				DLog(@"CODE %ld", (long)[mainRecorder keyCombo].code);
-				break;
-		}		
+    NSUInteger modifiers = [theEvent modifierFlags];
+    NSString *characters = [theEvent charactersIgnoringModifiers];
+    unichar pressed = ([characters length] > 0) ? [characters characterAtIndex:0] : 0;
+    NSInteger verticalStep = [bezel isShowingImageGrid] ? 2 : 1;
+
+    // ⌘数字/⌘, 正常走 performKeyEquivalent；这里兜底处理
+    if ( (modifiers & NSCommandKeyMask) && pressed >= '0' && pressed <= '9' ) {
+        [self pasteVisibleSlot:(pressed == '0' ? 9 : (NSInteger)(pressed - '1'))];
+        return;
+    }
+    if ( (modifiers & NSCommandKeyMask) && pressed == ',' ) {
+        [self showPreferencePanel:nil];
+        return;
+    }
+
+    if ( [self isSearchHotkeyEvent:theEvent] ) {
+        [self beginBezelSearch];
+        return;
+    }
+
+    switch ( pressed ) {
+        case 0x1B: // Esc
+            [self cancelBezelSearchOrClose];
+            break;
+        case 0xD: // Return
+        case 0x3: // Enter
+            [self pasteSelectedClipping];
+            break;
+        case NSUpArrowFunctionKey:
+        case 0x6B: // k
+            [self moveSelectionByItems:-verticalStep wrap:NO];
+            break;
+        case NSDownArrowFunctionKey:
+        case 0x6A: // j
+            [self moveSelectionByItems:verticalStep wrap:NO];
+            break;
+        case NSLeftArrowFunctionKey:
+            if ( [bezel isShowingImageGrid] ) {
+                [self moveSelectionByItems:-1 wrap:NO];
+            }
+            break;
+        case NSRightArrowFunctionKey:
+            if ( [bezel isShowingImageGrid] ) {
+                [self moveSelectionByItems:1 wrap:NO];
+            }
+            break;
+        case NSHomeFunctionKey:
+            if ( [bezelModel moveSelectionToFirst] ) {
+                [self syncStackPositionWithSelection];
+                [bezel setSelectedIndex:[bezelModel selectedIndex]];
+                [self refreshPreviewAfterSelection];
+            }
+            break;
+        case NSEndFunctionKey:
+            if ( [bezelModel moveSelectionToLast] ) {
+                [self syncStackPositionWithSelection];
+                [bezel setSelectedIndex:[bezelModel selectedIndex]];
+                [self refreshPreviewAfterSelection];
+            }
+            break;
+        case NSPageUpFunctionKey:
+            [self moveSelectionByPages:-1];
+            break;
+        case NSPageDownFunctionKey:
+            [self moveSelectionByPages:1];
+            break;
+        case 0x20: // Space
+            [self togglePreviewForSelected];
+            break;
+        case 'f': case 'F':
+            [self favoriteSelectedClipping];
+            break;
+        case NSBackspaceCharacter:
+        case NSDeleteCharacter:
+        case NSDeleteFunctionKey:
+            [self deleteSelectedClipping];
+            break;
+        case 's': case 'S': {
+            bool success = [pastePalOperator saveFromStack];
+            if ( success && (modifiers & NSShiftKeyMask) ) {
+                [self deleteSelectedClipping];
+            }
+            [self performSelector:@selector(hideApp) withObject:nil afterDelay:0.2];
+            break;
+        }
+        default:
+            break;
     }
 }
 
--(void) processBezelMouseEvents:(NSEvent *)theEvent {
-    if (theEvent.type == NSScrollWheel) {
-        if (theEvent.deltaY > 0.0f) {
-            [self stackUp];
-        } else if (theEvent.deltaY < 0.0f) {
-            [self stackDown];
-        }
-    } else if (theEvent.type == NSLeftMouseUp && theEvent.clickCount == 2) {
-        [self pasteFromStack];
+- (BOOL)isSearchHotkeyEvent:(NSEvent *)theEvent
+{
+    NSDictionary *recorded = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"ShortcutRecorder searchHotkey"];
+    NSInteger keyCode = recorded ? [[recorded objectForKey:@"keyCode"] integerValue] : 44;
+    NSUInteger expected = recorded ? [[recorded objectForKey:@"modifierFlags"] unsignedIntegerValue] : 0;
+    if ( [theEvent keyCode] != keyCode ) {
+        return NO;
     }
+    NSUInteger relevant = [theEvent modifierFlags] &
+        (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask | NSShiftKeyMask);
+    // 未录制修饰键时允许 Shift（/ 键在美式布局上 Shift 后是 ?）
+    if ( expected == 0 ) {
+        return (relevant & (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask)) == 0;
+    }
+    return relevant == expected;
+}
+
+- (void)beginBezelSearch
+{
+    // 必须先锁存，再让搜索框获得焦点；否则松开 ⇧⌘V 会立即粘贴
+    [bezelFocusState beginSearchFocus];
+    [bezel focusSearchField];
+}
+
+- (void)moveSelectionByItems:(NSInteger)delta wrap:(BOOL)wrap
+{
+    if ( [bezelModel moveSelectionBy:delta wrap:wrap] ) {
+        [self syncStackPositionWithSelection];
+        [bezel setSelectedIndex:[bezelModel selectedIndex]];
+        [self refreshPreviewAfterSelection];
+    }
+}
+
+- (void)moveSelectionByPages:(NSInteger)pages
+{
+    NSInteger rows = [bezel pageStep];
+    if ( [bezelModel pageSelectionBy:pages * rows wrap:NO] ) {
+        [self syncStackPositionWithSelection];
+        [bezel setSelectedIndex:[bezelModel selectedIndex]];
+        [self refreshPreviewAfterSelection];
+    }
+}
+
+- (void)pasteVisibleSlot:(NSInteger)slot
+{
+    if ( bezelModel == nil || slot < 0 ) {
+        return;
+    }
+    NSInteger index = [bezel firstVisibleIndex] + slot;
+    if ( index < 0 || index >= [bezelModel count] ) {
+        return;
+    }
+    [bezelModel setSelectedIndex:index];
+    [bezel setSelectedIndex:index];
+    [self pasteSelectedClipping];
+}
+
+- (void)pasteSelectedClipping
+{
+    NSInteger storeIndex = [bezelModel storeIndexAtIndex:[bezelModel selectedIndex]];
+    if ( storeIndex == NSNotFound ) {
+        return;
+    }
+    [pastePalOperator setStackPositionTo:(int)storeIndex];
+    [self pasteFromStack];
+}
+
+- (void)deleteSelectedClipping
+{
+    NSInteger storeIndex = [bezelModel storeIndexAtIndex:[bezelModel selectedIndex]];
+    if ( storeIndex == NSNotFound ) {
+        return;
+    }
+    if ( [pastePalOperator clearItemAtIndex:(int)storeIndex] ) {
+        [self updateBezel];
+        [self updateMenu];
+    }
+}
+
+- (void)favoriteSelectedClipping
+{
+    // 收藏筛选下 F 不重复添加
+    if ( [pastePalOperator favoritesStoreIsSelected] ) {
+        return;
+    }
+    NSInteger storeIndex = [bezelModel storeIndexAtIndex:[bezelModel selectedIndex]];
+    if ( storeIndex == NSNotFound ) {
+        return;
+    }
+    if ( [pastePalOperator saveItemAtIndexToFavorites:(int)storeIndex] ) {
+        [self updateBezel];
+        [self updateMenu];
+    }
+}
+
+- (void)cancelBezelSearchOrClose
+{
+    if ( [[bezelModel query] length] > 0 ) {
+        [bezelModel clearQueryRestoringSelection];
+        [self refreshBezelFromModel];
+        // 恢复搜索前的滚动位置；选中项通常已在视口内
+        [bezel scrollToFirstVisibleIndex:[bezelModel firstVisibleIndex]];
+    } else {
+        [self hideApp];
+    }
+}
+
+- (void)bezelFilterDidChange:(PastePalBezelFilter)newFilter
+{
+    [bezel hidePreview];
+    BOOL wantsFavorites = (newFilter == PastePalBezelFilterFavorites);
+    if ( wantsFavorites && ![pastePalOperator favoritesStoreIsSelected] ) {
+        [pastePalOperator switchToFavoritesStore];
+    } else if ( !wantsFavorites && [pastePalOperator favoritesStoreIsSelected] ) {
+        [pastePalOperator restoreStashedStore];
+    }
+
+    // 切换 store 后重新取快照，再应用筛选
+    [bezelModel reloadWithClippings:[self currentStoreClippings]];
+    [bezelModel setFilter:newFilter];
+    [self syncStackPositionWithSelection];
+    [self refreshBezelFromModel];
+    [bezel scrollToFirstVisibleIndex:0];
+}
+
+- (void)bezelQueryDidChange:(NSString *)newQuery
+{
+    [bezel hidePreview];
+    [bezelModel setQuery:newQuery];
+    [self syncStackPositionWithSelection];
+    [self refreshBezelFromModel];
+    // 清空查询时模型会恢复搜索前的 firstVisible；搜索时回到顶部
+    [bezel scrollToFirstVisibleIndex:[bezelModel firstVisibleIndex]];
+}
+
+- (void)bezelSearchFieldDidBeginEditing
+{
+    [bezelFocusState beginSearchFocus];
+}
+
+- (void)bezelSearchMoveBy:(NSInteger)delta
+{
+    NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
+    [self moveSelectionByItems:(delta > 0 ? step : -step) wrap:NO];
+}
+
+- (void)bezelSearchPageBy:(NSInteger)pages
+{
+    [self moveSelectionByPages:pages];
+}
+
+- (void)bezelSearchCommit
+{
+    [self pasteSelectedClipping];
+}
+
+- (void)bezelSearchCancel
+{
+    [self cancelBezelSearchOrClose];
+}
+
+- (void)bezelDidSelectIndex:(NSInteger)index
+{
+    [bezelModel setSelectedIndex:index];
+    [self syncStackPositionWithSelection];
+    [bezel setSelectedIndex:[bezelModel selectedIndex]];
+    [self refreshPreviewAfterSelection];
+}
+
+- (void)bezelDidActivateIndex:(NSInteger)index
+{
+    [self pasteSelectedClipping];
+}
+
+- (void)bezelPreviewDidRequestPaste
+{
+    [self pasteSelectedClipping];
+}
+
+- (void)bezelPreviewDidRequestFavorite
+{
+    [self favoriteSelectedClipping];
+}
+
+- (void)bezelPreviewDidRequestDelete
+{
+    [self deleteSelectedClipping];
+}
+
+- (void)bezelPreviewDidRequestClose
+{
+    [bezel hidePreview];
+}
+
+- (NSImage *)bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
+{
+    return [[pastePalOperator imageStore] thumbnailForClipping:clipping maxPixelSize:maxPixelSize];
+}
+
+- (NSImage *)bezelPreviewImageForClipping:(PastePalClipping *)clipping
+{
+    return [[pastePalOperator imageStore] imageForClipping:clipping maxPixelSize:1000];
+}
+
+- (void)togglePreviewForSelected
+{
+    PastePalClipping *clipping = [bezelModel selectedClipping];
+    if ( clipping == nil || ![clipping isImage] ) {
+        return;
+    }
+    if ( [bezel isPreviewVisible] ) {
+        [bezel hidePreview];
+        return;
+    }
+    NSImage *image = [self bezelPreviewImageForClipping:clipping];
+    if ( image == nil ) {
+        return;
+    }
+    NSString *title = [clipping bezelDisplayString];
+    if ( [title length] == 0 ) {
+        title = PastePalLocalized(@"bezel.preview.imageTitle", @"Image");
+    }
+    [bezel showPreviewForClipping:clipping
+                            image:image
+                          details:[self previewDetailsForClipping:clipping]
+                            title:title];
+}
+
+- (void)refreshPreviewAfterSelection
+{
+    if ( ! [bezel isPreviewVisible] ) {
+        return;
+    }
+    PastePalClipping *clipping = [bezelModel selectedClipping];
+    if ( clipping == nil || ![clipping isImage] ) {
+        [bezel hidePreview];
+        return;
+    }
+    NSImage *image = [self bezelPreviewImageForClipping:clipping];
+    if ( image == nil ) {
+        [bezel hidePreview];
+        return;
+    }
+    NSString *title = [clipping bezelDisplayString];
+    if ( [title length] == 0 ) {
+        title = PastePalLocalized(@"bezel.preview.imageTitle", @"Image");
+    }
+    [bezel showPreviewForClipping:clipping
+                            image:image
+                          details:[self previewDetailsForClipping:clipping]
+                            title:title];
+}
+
+- (NSArray *)previewDetailsForClipping:(PastePalClipping *)clipping
+{
+    NSMutableArray *details = [NSMutableArray array];
+    if ( [clipping imagePixelWidth] > 0 && [clipping imagePixelHeight] > 0 ) {
+        [details addObject:[NSString stringWithFormat:
+            PastePalLocalized(@"bezel.preview.dimensions", @"%d × %d px"),
+            [clipping imagePixelWidth], [clipping imagePixelHeight]]];
+    }
+    NSString *format = [self formatNameForUTI:[clipping imageUTI]];
+    if ( [format length] > 0 ) {
+        [details addObject:format];
+    }
+    if ( [clipping imageByteSize] > 0 ) {
+        NSByteCountFormatter *formatter = [[[NSByteCountFormatter alloc] init] autorelease];
+        [formatter setCountStyle:NSByteCountFormatterCountStyleFile];
+        [details addObject:[formatter stringFromByteCount:[clipping imageByteSize]]];
+    }
+    NSString *source = [clipping appLocalizedName];
+    if ( [source length] > 0 ) {
+        [details addObject:[NSString stringWithFormat:
+            PastePalLocalized(@"bezel.preview.source", @"From %@"), source]];
+    }
+    if ( [clipping timestamp] > 0 ) {
+        NSDate *date = [NSDate dateWithTimeIntervalSince1970:[clipping timestamp]];
+        [details addObject:[dateFormat stringFromDate:date]];
+    }
+    return details;
+}
+
+- (NSString *)formatNameForUTI:(NSString *)uti
+{
+    if ( [uti length] == 0 ) {
+        return @"";
+    }
+    NSString *extension = [(NSString *)UTTypeCopyPreferredTagWithClass((CFStringRef)uti,
+                                                                        kUTTagClassFilenameExtension) autorelease];
+    if ( [extension length] > 0 ) {
+        return [extension uppercaseString];
+    }
+    NSString *lastComponent = [[uti componentsSeparatedByString:@"."] lastObject];
+    return [lastComponent uppercaseString];
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification
@@ -1135,45 +1631,86 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	[self toggleMainHotKey:[NSNull null]];
 }
 
-- (void) updateBezel
+- (NSArray *)currentStoreClippings
 {
-	[pastePalOperator adjustStackPositionIfOutOfBounds];
-	if ([pastePalOperator jcListCount] == 0) { // empty
-		[bezel setText:@""];
-		[bezel setCharString:@"Empty"];
-        [bezel setSource:@""];
-        [bezel setDate:@""];
-        [bezel setSourceIcon:nil];
-	}
-	else { // normal
-		[self fillBezel];
-	}
+    int count = [pastePalOperator jcListCount];
+    if ( count <= 0 ) {
+        return [NSArray array];
+    }
+    return [pastePalOperator previousClippings:count containing:nil];
 }
 
-- (void) showBezel
+- (void)syncStackPositionWithSelection
 {
-	if ( [pastePalOperator stackPositionIsInBounds] ) {
-		[self fillBezel];
-	}
-	NSRect mainScreenRect = [NSScreen mainScreen].visibleFrame;
-	[bezel setFrame:NSMakeRect(mainScreenRect.origin.x + mainScreenRect.size.width/2 - bezel.frame.size.width/2,
-							   mainScreenRect.origin.y + mainScreenRect.size.height/2 - bezel.frame.size.height/2,
-							   bezel.frame.size.width,
-							   bezel.frame.size.height) display:YES];
-	if ([bezel respondsToSelector:@selector(setCollectionBehavior:)])
-		[bezel setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces];
-//	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"popUpAnimation"])
-//		[bezel makeKeyAndOrderFrontWithPopEffect];
-//	else
+    NSInteger storeIndex = [bezelModel storeIndexAtIndex:[bezelModel selectedIndex]];
+    if ( storeIndex != NSNotFound ) {
+        [pastePalOperator setStackPositionTo:(int)storeIndex];
+    }
+}
+
+- (void)refreshBezelFromModel
+{
+    if ( ! isBezelDisplayed || bezelModel == nil ) {
+        return;
+    }
+    [bezel updateWithClippings:[bezelModel filteredClippings]
+                 selectedIndex:[bezelModel selectedIndex]
+                         query:[bezelModel query]
+                        filter:[bezelModel filter]
+                    totalCount:[[bezelModel clippings] count]];
+    [self refreshPreviewAfterSelection];
+}
+
+- (void)updateBezel
+{
+    if ( ! isBezelDisplayed ) {
+        return;
+    }
+    NSArray *items = [self currentStoreClippings];
+    if ( bezelModel == nil ) {
+        bezelModel = [[PastePalBezelModel alloc] initWithClippings:items];
+    } else {
+        [bezelModel reloadWithClippings:items];
+    }
+    if ( [bezelModel count] > 0 && [bezelModel selectedIndex] == NSNotFound ) {
+        [bezelModel setSelectedIndex:0];
+    }
+    [self syncStackPositionWithSelection];
+    [self refreshBezelFromModel];
+}
+
+- (void)showBezel
+{
+    // 上一次停留在收藏筛选时先回到历史；浮窗每次打开都从干净状态开始
+    [pastePalOperator restoreStashedStore];
+
+    [bezelModel release];
+    bezelModel = [[PastePalBezelModel alloc] initWithClippings:[self currentStoreClippings]];
+
+    [bezelFocusState setSticky:[[NSUserDefaults standardUserDefaults] boolForKey:@"stickyBezel"]];
+    [bezelFocusState reset];
+    [bezel resetForDisplay];
+
+    isBezelDisplayed = YES;
+    [self syncStackPositionWithSelection];
+    [self refreshBezelFromModel];
+
+    [bezel trueCenter];
+    if ([bezel respondsToSelector:@selector(setCollectionBehavior:)])
+        [bezel setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces];
     [bezel makeKeyAndOrderFront:self];
-	isBezelDisplayed = YES;
 }
 
 - (void) hideBezel
 {
+    // 先落标志，避免 orderOut 触发的 windowDidResignKey: 递归调用 hideApp
+    isBezelDisplayed = NO;
 	[bezel orderOut:nil];
-	[bezel setCharString:@"Empty"];
-	isBezelDisplayed = NO;
+	[bezel resetForDisplay];
+    [bezelFocusState reset];
+    [pastePalOperator restoreStashedStore];
+    [bezelModel release];
+    bezelModel = nil;
 }
 
 -(void)hideApp
@@ -1200,7 +1737,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		}
 		[self showBezel];
 	} else {
-		[self stackDown];
+        NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
+        [self moveSelectionByItems:step wrap:NO];
 	}
 }
 
@@ -1273,7 +1811,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		if ( [[NSUserDefaults standardUserDefaults] integerForKey:@"savePreference"] >= 1 ) {
 			[pastePalOperator saveEngine];
 		}
-		[bezel setText:@""];
+		[self updateBezel];
     }
 }
 
@@ -1408,54 +1946,15 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     }
 }
 
--(void) stackDown
-{
-	if ( [pastePalOperator setStackPositionToOneLessRecent] ) {
-		[self fillBezel];
-	}
-}
-
--(void) fillBezel
-{
-    PastePalClipping* clipping = [pastePalOperator clippingAtStackPosition];
-    if ( [clipping isImage] ) {
-        // 预览按最大 640px 解码，避免几十 MB 的原图撑爆 Bezel 和内存
-        NSImage *preview = [[pastePalOperator imageStore] imageForClipping:clipping maxPixelSize:640];
-        if ( nil != preview ) {
-            [bezel setImage:preview displayText:[clipping contents]];
-        } else {
-            [bezel setText:[clipping contents]];
-        }
-    } else {
-        [bezel setText:[NSString stringWithFormat:@"%@", [clipping contents]]];
-    }
-    [bezel setCharString:[NSString stringWithFormat:@"%d of %d", [pastePalOperator stackPosition] + 1, [pastePalOperator jcListCount]]];
-    NSString *localizedName = [clipping appLocalizedName];
-    if ( nil == localizedName )
-        localizedName = @"";
-    NSString* dateString = @"";
-    if ( [clipping timestamp] > 0)
-        dateString = [dateFormat stringFromDate:[NSDate dateWithTimeIntervalSince1970: [clipping timestamp]]];
-    NSImage* icon = nil;
-    if (nil != [clipping appBundleURL])
-        icon = [[NSWorkspace sharedWorkspace] iconForFile:[clipping appBundleURL]];
-    [bezel setSource:localizedName];
-    [bezel setDate:dateString];
-    [bezel setSourceIcon:icon];
-}
-
--(void) stackUp
-{
-	if ( [pastePalOperator setStackPositionToOneMoreRecent] ) {
-		[self fillBezel];
-	}
-}
-
 - (void)setHotKeyPreferenceForRecorder:(SRRecorderControl *)aRecorder {
 	if (aRecorder == mainRecorder) {
 		[[NSUserDefaults standardUserDefaults] setObject:
 			[NSDictionary dictionaryWithObjects:[NSArray arrayWithObjects:[NSNumber numberWithInt:[mainRecorder keyCombo].code],[NSNumber numberWithInt:[mainRecorder keyCombo].flags],nil] forKeys:[NSArray arrayWithObjects:@"keyCode",@"modifierFlags",nil]]
 		forKey:@"ShortcutRecorder mainHotkey"];
+	} else if (aRecorder == searchRecorder) {
+		[[NSUserDefaults standardUserDefaults] setObject:
+			[NSDictionary dictionaryWithObjects:[NSArray arrayWithObjects:[NSNumber numberWithInt:[searchRecorder keyCombo].code],[NSNumber numberWithInt:[searchRecorder keyCombo].flags],nil] forKeys:[NSArray arrayWithObjects:@"keyCode",@"modifierFlags",nil]]
+		forKey:@"ShortcutRecorder searchHotkey"];
 	}
 }
 
@@ -1466,8 +1965,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void)shortcutRecorder:(SRRecorderControl *)aRecorder keyComboDidChange:(KeyCombo)newKeyCombo {
 	if (aRecorder == mainRecorder) {
 		[self toggleMainHotKey: aRecorder];
-		[self setHotKeyPreferenceForRecorder: aRecorder];
 	}
+	// 搜索热键只需保存，下一次浮窗按键时立即生效
+	[self setHotKeyPreferenceForRecorder: aRecorder];
 	DLog(@"code: %ld, flags: %lu", (long)newKeyCombo.code, (unsigned long)newKeyCombo.flags);
 }
 

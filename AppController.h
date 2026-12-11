@@ -19,22 +19,32 @@
 #import "SGHotKey.h"
 
 @class SGHotKey;
+@class PastePalBezelModel;
+@class PastePalBezelFocusState;
 
 @interface AppController : NSObject <NSMenuDelegate, NSApplicationDelegate, PastePalStoreDelegate, PastePalOperatorDelegate, BezelWindowDelegate> {
     BezelWindow					*bezel;
 	SGHotKey					*mainHotKey;
 	IBOutlet SRRecorderControl	*mainRecorder;
+	SRRecorderControl			*searchRecorder;
 	IBOutlet NSPanel			*prefsPanel;
 	IBOutlet NSTextView			*acknowledgementsView;
 	IBOutlet NSBox			  *appearancePanel;
 	int							mainHotkeyModifiers;
 	SRKeyCodeTransformer        *srTransformer;
 	BOOL						isBezelDisplayed;
-	BOOL						isBezelPinned; // Currently not used
+	BOOL						isBezelPinned; // stickyBezel 打开时为 YES，窗口失焦不自动关闭
 	NSString					*currentKeycodeCharacter;
     NSDateFormatter*            dateFormat;
 
     PastePalOperator				*pastePalOperator;
+    PastePalBezelModel           *bezelModel;
+    PastePalBezelFocusState      *bezelFocusState;
+    // 「浮窗」偏好页控件，恢复默认设置时需要直接更新
+    NSSegmentedControl          *bezelTruncationControl;
+    NSSegmentedControl          *bezelRowDensityControl;
+    NSButton                    *bezelSourceIconCheckbox;
+    NSButton                    *bezelAutoScrollCheckbox;
 
     // Status item -- the little icon in the menu bar
     NSStatusItem *statusItem;
@@ -96,9 +106,24 @@
 -(void) showBezel;
 -(void) hideBezel;
 -(void) processBezelKeyDown:(NSEvent *)theEvent;
--(void) processBezelMouseEvents:(NSEvent *)theEvent;
+-(BOOL) processBezelKeyEquivalent:(NSEvent *)theEvent;
 -(void) metaKeysReleased;
 -(void) windowDidResignKey:(NSNotification *)notification;
+-(void) bezelFilterDidChange:(PastePalBezelFilter)filter;
+-(void) bezelQueryDidChange:(NSString *)query;
+-(void) bezelSearchFieldDidBeginEditing;
+-(void) bezelSearchMoveBy:(NSInteger)delta;
+-(void) bezelSearchPageBy:(NSInteger)rows;
+-(void) bezelSearchCommit;
+-(void) bezelSearchCancel;
+-(void) bezelDidSelectIndex:(NSInteger)index;
+-(void) bezelDidActivateIndex:(NSInteger)index;
+-(void) bezelPreviewDidRequestPaste;
+-(void) bezelPreviewDidRequestFavorite;
+-(void) bezelPreviewDidRequestDelete;
+-(void) bezelPreviewDidRequestClose;
+-(NSImage *) bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
+-(NSImage *) bezelPreviewImageForClipping:(PastePalClipping *)clipping;
 
 // Menu related
 -(void) updateMenu;
@@ -111,8 +136,6 @@
 -(IBAction) setFavoritesRememberNumPref:(id)sender;
 -(IBAction) setDisplayNumPref:(id)sender;
 -(IBAction) setBezelAlpha:(id)sender;
--(IBAction) setBezelHeight:(id)sender;
--(IBAction) setBezelWidth:(id)sender;
 -(IBAction) switchMenuIcon:(id)sender;
 -(IBAction) toggleLoadOnStartup:(id)sender;
 -(IBAction) toggleMainHotKey:(id)sender;

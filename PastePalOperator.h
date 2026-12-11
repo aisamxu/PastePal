@@ -58,6 +58,9 @@
 -(PastePalClipping *)getClippingFromIndex:(int) position;
 -(bool) saveFromStack;
 -(bool)clearItemAtStackPosition;
+// 按当前 store 的真实下标删除/移入收藏，供多行浮窗使用
+-(bool)clearItemAtIndex:(int)index;
+-(bool)saveItemAtIndexToFavorites:(int)index;
 -(void)clearList;
 -(void)mergeList;
 

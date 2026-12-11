@@ -351,11 +351,15 @@
 
 - (bool)saveFromStackToFavorites
 {
-    if ( clippingStore != favoritesStore && [clippingStore jcListCount] > stackPosition ) {
-        // Get text from clipping store.
-        [favoritesStore addClipping:[clippingStore clippingAtPosition:stackPosition] ];
-        // clearItemAtStackPosition 内部会做 sweep；收藏已持有同一对象，文件会被保留
-        [self clearItemAtStackPosition];
+    return [self saveItemAtIndexToFavorites:stackPosition];
+}
+
+- (bool)saveItemAtIndexToFavorites:(int)index
+{
+    if ( clippingStore != favoritesStore && index >= 0 && index < [clippingStore jcListCount] ) {
+        // 收藏先持有同一对象，再删除历史；clearItemAtIndex 的 sweep 会保留仍被引用的图片文件
+        [favoritesStore addClipping:[clippingStore clippingAtPosition:index] ];
+        [self clearItemAtIndex:index];
         return YES;
     }
     return NO;
@@ -818,11 +822,16 @@
 
 -(bool)clearItemAtStackPosition
 {
-    if ([clippingStore jcListCount] == 0)
+    return [self clearItemAtIndex:stackPosition];
+}
+
+-(bool)clearItemAtIndex:(int)index
+{
+    if (index < 0 || index >= [clippingStore jcListCount])
         return NO;
 
 	inhibitAutosaveClippings = YES; // Avoid saving things that the user explicitly deletes.
-	[clippingStore clearItem:stackPosition];
+	[clippingStore clearItem:index];
 	inhibitAutosaveClippings = NO;
 	[self actionAfterListModification];
 	// 被删图片若不再被历史或收藏引用，立即删除文件

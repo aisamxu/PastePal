@@ -30,8 +30,15 @@ Headers:
 
 #import "UKPrefsPanel.h"
 
+// 偏好窗口只有一个实例；不持有，避免影响 nib 的对象生命周期
+static UKPrefsPanel *sSharedPrefsPanel = nil;
 
 @implementation UKPrefsPanel
+
++ (UKPrefsPanel *)sharedPanel
+{
+    return sSharedPrefsPanel;
+}
 
 /* -----------------------------------------------------------------------------
 Constructor:
@@ -78,6 +85,7 @@ If anybody knows how to fix this, you're welcome to tell me.
 
 -(void)	awakeFromNib
 {
+	sSharedPrefsPanel = self;
 	NSString*		wndTitle = nil;
 	
 	// Generate a string containing the window's title so we can display the original window title plus the selected pane:
@@ -162,11 +170,30 @@ Tab identifier  -	Image file name and toolbar item identifier.
 		[toolbar setSelectedItemIdentifier: [currPage identifier]];
 #endif
 
-	// Jam in a flexible space to seperate out our acknowledgements tab
-	// sbc
-	int foo = [[toolbar items] count] - 1;
-	[toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:foo];
+	// Jam in a flexible space to separate out our acknowledgements tab.
+	// 重复调用 mapTabsToToolbar 时不要叠加多个 flexible space。
+	BOOL hasFlexibleSpace = NO;
+	for (NSToolbarItem *item in [toolbar items]) {
+		if ([[item itemIdentifier] isEqualToString:NSToolbarFlexibleSpaceItemIdentifier]) {
+			hasFlexibleSpace = YES;
+			break;
+		}
+	}
+	if (!hasFlexibleSpace) {
+		int foo = [[toolbar items] count] - 1;
+		[toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:foo];
+	}
 
+}
+
+-(void) reloadTabs
+{
+	NSToolbar *toolbar = [[tabView window] toolbar];
+	if (toolbar != nil) {
+		[toolbar setDelegate:nil];
+		[[tabView window] setToolbar:nil];
+	}
+	[self mapTabsToToolbar];
 }
 
 
