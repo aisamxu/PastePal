@@ -47,6 +47,18 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Package Debug app
+        run: |
+          # 打包为 zip，保留 .app 内的可执行权限与符号链接
+          ditto -c -k --sequesterRsrc --keepParent build/Debug/PastePal.app PastePal-Debug.zip
+
+      - name: Upload Debug app
+        uses: actions/upload-artifact@v4
+        with:
+          name: PastePal-Debug
+          path: PastePal-Debug.zip
+          if-no-files-found: error
+
       - name: Run unit tests
         run: |
           xcodebuild \
