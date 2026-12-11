@@ -1,0 +1,18 @@
+/*
+ * ShortcutRecorder.strings (Simplified Chinese)
+ * ShortcutRecorder
+ */
+
+"Command + " = "Command + ";
+"Option + " = "Option + ";
+"Control + " = "Control + ";
+"Shift + " = "Shift + ";
+"Use old shortcut" = "使用原快捷键";
+"Type shortcut" = "请输入快捷键";
+"Click to record shortcut" = "点击录制快捷键";
+"Space" = "空格";
+"Pad %@" = "小键盘 %@";
+"The key combination %@ can't be used!" = "无法使用快捷键 %@！";
+"The key combination \"%@\" can't be used because %@." = "无法使用快捷键“%@”，因为%@。";
+"The key combination \"%@\" can't be used because it's already used by a system-wide keyboard shortcut. (If you really want to use this key combination, most shortcuts can be changed in the Keyboard & Mouse panel in System Preferences.)" = "无法使用快捷键“%@”，因为它已被系统级快捷键占用。（如果确实要使用该组合键，大多数快捷键都可以在系统偏好设置的“键盘与鼠标”面板中修改。）";
+"The key combination \"%@\" can't be used because it's already used by the menu item \"%@\"." = "无法使用快捷键“%@”，因为它已被菜单项“%@”占用。";

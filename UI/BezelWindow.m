@@ -28,10 +28,23 @@ static const CGFloat BezelGridCardHeight = 240.0;
 static const CGFloat BezelGridGap = 12.0;
 static const CGFloat BezelGridInset = 20.0;
 
-// 新文案统一通过默认值回退到英文，阶段 4 再补 Localizable.strings
+// 文案统一通过默认值回退到英文，中文等本地化由 Localizable.strings 提供
 static NSString *BezelLocalized(NSString *key, NSString *fallback)
 {
     return NSLocalizedStringWithDefaultValue(key, nil, [NSBundle mainBundle], fallback, @"");
+}
+
+// 当前界面语言对应的 locale，避免短日期跟随系统而不是 App 语言
+static NSLocale *BezelDisplayLocale(void)
+{
+    NSString *language = [[[NSBundle mainBundle] preferredLocalizations] firstObject];
+    if (language.length == 0) {
+        language = [[NSLocale preferredLanguages] firstObject];
+    }
+    if (language.length == 0) {
+        language = @"en";
+    }
+    return [NSLocale localeWithLocaleIdentifier:language];
 }
 
 static CGFloat BezelRowHeight(void)
@@ -86,9 +99,11 @@ static NSString *BezelTimeString(NSInteger timestamp)
         return [NSString stringWithFormat:BezelLocalized(@"bezel.time.days", @"%ld d ago"),
                 (long)(elapsed / 86400)];
     }
-    return [NSDateFormatter localizedStringFromDate:date
-                                          dateStyle:NSDateFormatterShortStyle
-                                          timeStyle:NSDateFormatterNoStyle];
+    NSDateFormatter *formatter = [[[NSDateFormatter alloc] init] autorelease];
+    [formatter setLocale:BezelDisplayLocale()];
+    [formatter setDateStyle:NSDateFormatterShortStyle];
+    [formatter setTimeStyle:NSDateFormatterNoStyle];
+    return [formatter stringFromDate:date];
 }
 
 // 来源图标缓存：历史较长时避免每一行都去问 NSWorkspace

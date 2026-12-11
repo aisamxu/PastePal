@@ -29,14 +29,28 @@
 #import <ServiceManagement/ServiceManagement.h>
 #import <Carbon/Carbon.h>
 
-// 新界面文案先以英文默认值运行，阶段 4 由 Localizable.strings 提供中文
+// 新界面文案以英文为默认值，中文等本地化由 Localizable.strings 提供
 static NSString *PastePalLocalized(NSString *key, NSString *fallback)
 {
     return NSLocalizedStringWithDefaultValue(key, nil, [NSBundle mainBundle], fallback, @"");
 }
 
+// 当前界面语言对应的 locale，用于日期等与 App 语言一致的格式化
+static NSLocale *PastePalDisplayLocale(void)
+{
+    NSString *language = [[[NSBundle mainBundle] preferredLocalizations] firstObject];
+    if (language.length == 0) {
+        language = [[NSLocale preferredLanguages] firstObject];
+    }
+    if (language.length == 0) {
+        language = @"en";
+    }
+    return [NSLocale localeWithLocaleIdentifier:language];
+}
+
 @interface AppController ()
 -(void)buildImageHistoryPreferenceRow;
+-(void)buildLanguagePreferenceRow;
 -(void)buildBezelPreferencePanel;
 -(void)buildBezelPreferenceRowsInBox:(NSBox *)box;
 -(IBAction)setImageHistoryMaxBytes:(id)sender;
@@ -70,6 +84,10 @@ static NSString *PastePalLocalized(NSString *key, NSString *fallback)
 -(IBAction)toggleBezelAutoScroll:(id)sender;
 -(IBAction)resetBezelPreferences:(id)sender;
 -(void)applyBezelPreferenceControls;
+
+// 语言切换
+-(IBAction)setPreferredLanguage:(id)sender;
+-(void)relaunchApplication;
 @end
 
 // 在视图树中递归查找指定类型的子视图，用于在不改 XIB 的情况下注入图片设置
@@ -166,7 +184,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     BOOL suppressAlert = [[NSUserDefaults standardUserDefaults] boolForKey:@"suppressAccessibilityAlert"];
     NSDictionary* options = @{(id) (kAXTrustedCheckOptionPrompt): @NO};
     if (!suppressAlert && AXIsProcessTrustedWithOptions != NULL && !AXIsProcessTrustedWithOptions((CFDictionaryRef) (options))) {
-        NSAlert *alert = [NSAlert alertWithMessageText:@"PastePal" defaultButton:@"OK" alternateButton:nil otherButton:nil informativeTextWithFormat:@"For correct functioning of the app please tick PastePal in Accessibility apps list"];
+        NSAlert *alert = [NSAlert alertWithMessageText:@"PastePal"
+                                        defaultButton:PastePalLocalized(@"common.ok", @"OK")
+                                      alternateButton:nil
+                                          otherButton:nil
+                            informativeTextWithFormat:@"%@", PastePalLocalized(@"alert.accessibility.message", @"For correct functioning of the app please tick PastePal in Accessibility apps list")];
         alert.showsSuppressionButton = YES;
         [alert runModal];
         if (alert.suppressionButton.state == NSOnState) {
@@ -214,15 +236,17 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 						  withSaveSelector:@selector(savePreferencesOnDict:)
 								 forTarget:self];
 
-	// Operator 已注册图片容量默认值，此时再注入 General 面板的容量输入行
+	// Operator 已注册图片容量默认值，此时再注入 General 面板的容量输入行与语言选择
 	[self buildImageHistoryPreferenceRow];
+	[self buildLanguagePreferenceRow];
 
 	// Set up the bezel window
 	[self setupBezel:nil];
 
 	// Set up the bezel date formatter
 	dateFormat = [[NSDateFormatter alloc] init];
-	[dateFormat setDateFormat:@"EEEE, MMMM dd 'at' h:mm a"];
+	[dateFormat setLocale:PastePalDisplayLocale()];
+	[dateFormat setDateFormat:PastePalLocalized(@"bezel.dateFormat", @"EEEE, MMMM dd 'at' h:mm a")];
 
 	// Create our pasteboard interface
     jcPasteboard = [NSPasteboard generalPasteboard];
@@ -614,10 +638,10 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 -(void) buildAppearancesPreferencePanel
 {
 	int nextYMax = -1;
-	NSView *row = [self preferencePanelSliderRowForText:@"Bezel transparency"
+	NSView *row = [self preferencePanelSliderRowForText:PastePalLocalized(@"prefs.appearance.transparency", @"Bezel transparency")
 											 withTicks:16
-											   minText:@"Lighter"
-											   maxText:@"Darker"
+											   minText:PastePalLocalized(@"prefs.appearance.lighter", @"Lighter")
+											   maxText:PastePalLocalized(@"prefs.appearance.darker", @"Darker")
 											  minValue:0.1
 											  maxValue:0.9
 											 frameMaxY:nextYMax
@@ -626,10 +650,10 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	[appearancePanel addSubview:row];
 	nextYMax = row.frame.origin.y;
 
-	row = [self preferencePanelPopUpRowForText:@"Menu bar icon"
+	row = [self preferencePanelPopUpRowForText:PastePalLocalized(@"prefs.appearance.menuBarIcon", @"Menu bar icon")
 										 items:[NSArray arrayWithObjects:
 												@"PastePal",
-												@"Scissors",nil]
+												PastePalLocalized(@"prefs.appearance.scissors", @"Scissors"),nil]
 									 frameMaxY:nextYMax
 									   binding:@"menuIcon"
 										action:@selector(switchMenuIcon:)];
@@ -656,9 +680,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     if ([AppController isAppSandboxed]) {
         // Saving to a prior-selected location while sandboxed would be unpleasant, so these really should be disabled always when sandboxed but can still show where the saves happen so the user knows what to expect.
         saveToLocationButton.enabled = NO;
-        [saveToLocationButton setTitle:@"Ask User"];
+        [saveToLocationButton setTitle:PastePalLocalized(@"prefs.appearance.askUser", @"Ask User")];
         autoSaveToLocationButton.enabled = NO;
-        [autoSaveToLocationButton setTitle:@"App Sandbox"];
+        [autoSaveToLocationButton setTitle:PastePalLocalized(@"prefs.appearance.appSandbox", @"App Sandbox")];
     }
 }
 
@@ -869,7 +893,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     }
 
     NSTextField *label = [[NSTextField alloc] initWithFrame:NSMakeRect(14, 10, 140, 16)];
-    [label setStringValue:@"Image history limit:"];
+    [label setStringValue:PastePalLocalized(@"prefs.imageHistory.label", @"Image history limit:")];
     [label setEditable:NO];
     [label setSelectable:NO];
     [label setBordered:NO];
@@ -880,7 +904,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(158, 6, 60, 22)];
     [field setStringValue:[NSString stringWithFormat:@"%ld", (long)(maxBytes / (1024 * 1024))]];
-    [field setToolTip:@"Total disk space for image history. Favorites are never removed automatically."];
+    [field setToolTip:PastePalLocalized(@"prefs.imageHistory.tooltip", @"Total disk space for image history. Favorites are never removed automatically.")];
     [field setTarget:self];
     [field setAction:@selector(setImageHistoryMaxBytes:)];
     [container addSubview:field];
@@ -910,6 +934,119 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [pastePalOperator enforceImageHistoryLimit];
     [pastePalOperator sweepUnreferencedImages];
     [self updateMenu];
+}
+
+-(void)buildLanguagePreferenceRow
+{
+    // 与图片历史上限同一行，放在 General 面板右下角，避免改动 XIB 布局
+    NSTabView *tabView = (NSTabView *)PastePalFindSubviewOfClass([prefsPanel contentView], [NSTabView class]);
+    if (!tabView || [tabView numberOfTabViewItems] == 0) {
+        return;
+    }
+    NSView *generalView = [[tabView tabViewItemAtIndex:0] view];
+    NSBox *box = (NSBox *)PastePalFindSubviewOfClass(generalView, [NSBox class]);
+    NSView *container = box ? [box contentView] : generalView;
+    if (!container) {
+        return;
+    }
+
+    // 已经注入过就不再重复添加（awakeFromNib 理论上只执行一次）
+    for (NSView *subview in [container subviews]) {
+        if ([subview isKindOfClass:[NSPopUpButton class]] && [subview tag] == 20261211) {
+            return;
+        }
+    }
+
+    NSTextField *label = [[NSTextField alloc] initWithFrame:NSMakeRect(280, 10, 66, 16)];
+    [label setStringValue:PastePalLocalized(@"prefs.language.label", @"Language:")];
+    [label setEditable:NO];
+    [label setSelectable:NO];
+    [label setBordered:NO];
+    [label setDrawsBackground:NO];
+    [label setFont:[NSFont systemFontOfSize:12]];
+    [container addSubview:label];
+    [label release];
+
+    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(352, 4, 140, 26) pullsDown:NO];
+    [popup addItemsWithTitles:[NSArray arrayWithObjects:
+                               PastePalLocalized(@"prefs.language.system", @"Follow System"),
+                               PastePalLocalized(@"prefs.language.zhHans", @"简体中文"),
+                               PastePalLocalized(@"prefs.language.english", @"English"),
+                               nil]];
+    [popup setTag:20261211];
+    [popup setTarget:self];
+    [popup setAction:@selector(setPreferredLanguage:)];
+
+    NSString *current = [[NSUserDefaults standardUserDefaults] stringForKey:@"preferredLanguage"];
+    NSInteger index = 0;
+    if ([current isEqualToString:@"zh-Hans"]) {
+        index = 1;
+    } else if ([current isEqualToString:@"en"]) {
+        index = 2;
+    }
+    [popup selectItemAtIndex:index];
+    [container addSubview:popup];
+    [popup release];
+}
+
+-(IBAction)setPreferredLanguage:(id)sender
+{
+    NSArray *languages = [NSArray arrayWithObjects:@"system", @"zh-Hans", @"en", nil];
+    NSInteger index = [sender indexOfSelectedItem];
+    if (index < 0 || index >= (NSInteger)[languages count]) {
+        return;
+    }
+    NSString *language = [languages objectAtIndex:index];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSString *current = [defaults stringForKey:@"preferredLanguage"];
+    if (current == nil) {
+        current = @"system";
+    }
+    if ([current isEqualToString:language]) {
+        return;
+    }
+
+    [defaults setObject:language forKey:@"preferredLanguage"];
+    if ([language isEqualToString:@"system"]) {
+        // 交还给系统语言：移除覆盖项，下一次启动由系统决定
+        [defaults removeObjectForKey:@"AppleLanguages"];
+    } else {
+        [defaults setObject:[NSArray arrayWithObject:language] forKey:@"AppleLanguages"];
+    }
+
+    // nib 与 .strings 只在启动时解析，因此切换语言必须重启才能生效
+    NSAlert *alert = [[NSAlert alloc] init];
+    [alert setMessageText:PastePalLocalized(@"language.restart.title", @"Restart PastePal")];
+    [alert setInformativeText:PastePalLocalized(@"language.restart.message", @"PastePal needs to restart to apply the language change.")];
+    [alert addButtonWithTitle:PastePalLocalized(@"language.restart.restart", @"Restart Now")];
+    [alert addButtonWithTitle:PastePalLocalized(@"language.restart.later", @"Later")];
+    NSInteger result = [alert runModal];
+    [alert release];
+
+    if (result == NSAlertFirstButtonReturn) {
+        [self relaunchApplication];
+    }
+}
+
+-(void)relaunchApplication
+{
+    NSString *bundlePath = [[NSBundle mainBundle] bundlePath];
+#ifdef SANDBOXING
+    // 沙盒中不能派生子进程，直接请求一个全新实例，再退出当前实例
+    NSURL *bundleURL = [NSURL fileURLWithPath:bundlePath];
+    [[NSWorkspace sharedWorkspace] launchApplicationAtURL:bundleURL
+                                                  options:NSWorkspaceLaunchNewInstance
+                                            configuration:nil
+                                                    error:NULL];
+    [NSApp terminate:nil];
+#else
+    // 退出后再重新打开，避免 open 只是激活仍在运行的旧实例
+    NSString *escapedPath = [bundlePath stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"];
+    NSString *command = [NSString stringWithFormat:@"sleep 1; /usr/bin/open '%@'", escapedPath];
+    [NSTask launchedTaskWithLaunchPath:@"/bin/sh"
+                             arguments:[NSArray arrayWithObjects:@"-c", command, nil]];
+    [NSApp terminate:nil];
+#endif
 }
 
 -(IBAction) showPreferencePanel:(id)sender
@@ -1772,7 +1909,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	[panel setCanChooseDirectories:YES];
 	[panel setCanCreateDirectories:YES];
 	[panel setAllowsMultipleSelection:NO];
-	[panel setMessage:@"Select a directory."];
+	[panel setMessage:PastePalLocalized(@"prefs.saveLocation.message", @"Select a directory.")];
 
 	// Display the panel attached to the document's window.
 	[panel beginSheetModalForWindow:prefsPanel completionHandler:^(NSInteger result){
@@ -1799,9 +1936,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     int choice;
 	
 	[NSApp activateIgnoringOtherApps:YES];
-    choice = NSRunAlertPanel(@"Clear Clipping List", 
-							 @"Do you want to clear all recent clippings?",
-							 @"Clear", @"Cancel", nil);
+    choice = NSRunAlertPanel(PastePalLocalized(@"alert.clear.title", @"Clear Clipping List"),
+							 @"%@",
+							 PastePalLocalized(@"alert.clear.clear", @"Clear"),
+							 PastePalLocalized(@"common.cancel", @"Cancel"), nil,
+							 PastePalLocalized(@"alert.clear.message", @"Do you want to clear all recent clippings?"));
 	
     // on clear, zap the list and redraw the menu
     if ( choice == NSAlertDefaultReturn ) {

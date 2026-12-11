@@ -152,10 +152,14 @@
 		! [[NSUserDefaults standardUserDefaults] boolForKey:@"stifleRememberResizeWarning"]
 		) {
 
-		NSString *choice = [self delegateAlertWithMessageText:@"Resize Stack"
-											  informationText:@"Resizing the stack to a value below its present size will cause clippings to be lost."
-												 buttonsTexts:@[@"Resize", @"Cancel", @"Don't Warn Me Again"]];
-		if ( [choice isEqualToString:@"Cancel"] ) {
+		// 按钮标题本地化后仍用同一份字符串比较结果，避免依赖英文原文
+		NSString *resizeTitle = NSLocalizedString(@"alert.resize.resize", @"Resize");
+		NSString *cancelTitle = NSLocalizedString(@"common.cancel", @"Cancel");
+		NSString *dontWarnTitle = NSLocalizedString(@"alert.resize.dontWarn", @"Don't Warn Me Again");
+		NSString *choice = [self delegateAlertWithMessageText:NSLocalizedString(@"alert.resize.title", @"Resize Stack")
+											  informationText:NSLocalizedString(@"alert.resize.message", @"Resizing the stack to a value below its present size will cause clippings to be lost.")
+												 buttonsTexts:@[resizeTitle, cancelTitle, dontWarnTitle]];
+		if ( [choice isEqualToString:cancelTitle] ) {
 			// Cancel - Change to prior setting.
 			newRemember = oldRemeber;
 			if ( isPrimaryStore ) {
@@ -165,7 +169,7 @@
 				[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithInt:newRemember]
 														 forKey:@"favoritesRememberNum"];
 			}
-		} else if ( [choice isEqualToString:@"Don't Warn Me Again"] ) {
+		} else if ( [choice isEqualToString:dontWarnTitle] ) {
 			// Don't Warn Me Again
 			[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithBool:YES]
 													 forKey:@"stifleRememberResizeWarning"];

@@ -1,0 +1,93 @@
+/*
+ * Localizable.strings (English)
+ * PastePal
+ *
+ * Copyright © 2026 PastePal contributors.
+ */
+
+/* General */
+"common.ok" = "OK";
+"common.cancel" = "Cancel";
+
+/* Bezel window */
+"bezel.search.placeholder" = "Search clips";
+"bezel.filter.all" = "All";
+"bezel.filter.text" = "Text";
+"bezel.filter.images" = "Images";
+"bezel.filter.links" = "Links";
+"bezel.filter.favorites" = "★ Favorites";
+"bezel.preview.paste" = "Paste";
+"bezel.preview.favorite" = "Favorite";
+"bezel.preview.delete" = "Delete";
+"bezel.preview.close" = "Close preview";
+"bezel.preview.imageTitle" = "Image";
+"bezel.preview.dimensions" = "%d × %d px";
+"bezel.preview.source" = "From %@";
+"bezel.footer.count.zero" = "0 items";
+"bezel.footer.count.one" = "1 item";
+"bezel.footer.count" = "%ld items";
+"bezel.empty.query.title" = "No results for “%@”";
+"bezel.empty.query.subtitle" = "Try a different keyword, or clear the search.";
+"bezel.empty.query.scope" = "Searches text, image descriptions, and source app names.";
+"bezel.empty.history.title" = "No clippings yet";
+"bezel.empty.history.subtitle" = "Copy something and it will show up here.";
+"bezel.empty.text.title" = "No text clippings";
+"bezel.empty.images.title" = "No image clippings";
+"bezel.empty.links.title" = "No links yet";
+"bezel.empty.favorites.title" = "No favorites yet";
+"bezel.empty.filter.subtitle" = "Try another filter or copy something new.";
+"bezel.time.now" = "just now";
+"bezel.time.minutes" = "%ld min ago";
+"bezel.time.hours" = "%ld hr ago";
+"bezel.time.days" = "%ld d ago";
+"bezel.dateFormat" = "EEEE, MMMM dd 'at' h:mm a";
+
+/* Preferences — Bezel tab */
+"prefs.tab.bezel" = "Bezel";
+"prefs.bezel.truncation" = "Long text truncation:";
+"prefs.bezel.truncation.middle" = "Middle";
+"prefs.bezel.truncation.tail" = "Tail";
+"prefs.bezel.density" = "Row density:";
+"prefs.bezel.density.comfortable" = "Comfortable";
+"prefs.bezel.density.compact" = "Compact";
+"prefs.bezel.sourceIcon" = "Show source app icon";
+"prefs.bezel.autoScroll" = "Auto-scroll selection into view";
+"prefs.bezel.scrollingNote" = "Continuous scrolling with a fixed 10-row viewport — no paging.";
+"prefs.bezel.searchHotkey" = "Focus search:";
+"prefs.bezel.searchHint" = "Press the shortcut to focus the search field. Default: /";
+"prefs.bezel.reset" = "Restore Defaults";
+
+/* Preferences — Appearance tab */
+"prefs.appearance.transparency" = "Bezel transparency";
+"prefs.appearance.lighter" = "Lighter";
+"prefs.appearance.darker" = "Darker";
+"prefs.appearance.menuBarIcon" = "Menu bar icon";
+"prefs.appearance.scissors" = "Scissors";
+"prefs.appearance.askUser" = "Ask User";
+"prefs.appearance.appSandbox" = "App Sandbox";
+
+/* Preferences — General tab */
+"prefs.imageHistory.label" = "Image history limit:";
+"prefs.imageHistory.tooltip" = "Total disk space for image history. Favorites are never removed automatically.";
+"prefs.saveLocation.message" = "Select a directory.";
+"prefs.language.label" = "Language:";
+"prefs.language.system" = "Follow System";
+"prefs.language.zhHans" = "简体中文";
+"prefs.language.english" = "English";
+
+/* Alerts */
+"alert.accessibility.message" = "For correct functioning of the app please tick PastePal in Accessibility apps list";
+"alert.clear.title" = "Clear Clipping List";
+"alert.clear.message" = "Do you want to clear all recent clippings?";
+"alert.clear.clear" = "Clear";
+"alert.resize.title" = "Resize Stack";
+"alert.resize.message" = "Resizing the stack to a value below its present size will cause clippings to be lost.";
+"alert.resize.resize" = "Resize";
+"alert.resize.dontWarn" = "Don't Warn Me Again";
+"language.restart.title" = "Restart PastePal";
+"language.restart.message" = "PastePal needs to restart to apply the language change.";
+"language.restart.restart" = "Restart Now";
+"language.restart.later" = "Later";
+
+/* Hot key combo text (SGHotKeysLib) */
+"(None)" = "(None)";
