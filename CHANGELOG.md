@@ -3,6 +3,35 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Multi-row bezel showing ten clippings at a time, with continuous scrolling,
+  live case-insensitive search, and All/Text/Images/Links/★ Favorites filters.
+- Image grid and side preview with dimensions, format, byte size, source app,
+  timestamp, and Paste/Favorite/Delete actions.
+- Keyboard navigation: Up/Down or `j`/`k`, Page Up/Down, Home/End, Return,
+  Space, `F`, Backspace, Esc, `/` to focus search, and Command-1 through
+  Command-0 to paste a visible row directly.
+- A new Bezel preferences tab for long-text truncation, row density, source
+  icons, auto-scrolling, and the focus-search shortcut.
+- English and Simplified Chinese interfaces, including a Language menu in
+  Preferences > General. Changing the language restarts PastePal to apply it.
+- `PastePalBezelModel`, `PastePalBezelFocusState`, and `PastePalClipping+Bezel`
+  with unit tests for filtering, search, links, navigation, highlighting, and
+  modifier-release behavior.
+
+### Changed
+
+- `BezelWindow` is now a code-built, non-activating panel with a fixed 872 × 642
+  layout, an 800 + 320 image preview, a 438-point search state, and a 302-point
+  empty state.
+- The bezel no longer shows page numbers or a width/height slider; Appearance
+  keeps transparency and menu-bar icon options only.
+- All Flycut-prefixed classes, files, and directories use PastePal names.
+- The app copyright is now "Copyright © 2026 PastePal contributors."
+
 ## 1.0.1 - 2026-12-04
 
 ### Changed

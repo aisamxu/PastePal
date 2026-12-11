@@ -1,9 +1,9 @@
 # Architecture
 
 PastePal is a macOS menu-bar application written in Objective-C with AppKit. It
-is a renamed and slimmed-down fork of Flycut; the shared clipboard engine and
-class names are intentionally kept close to upstream to make the code easy to
-compare.
+is a renamed and slimmed-down fork of Flycut. The clipboard engine follows the
+upstream design, but every application class, file, and preference-domain name
+now uses the PastePal prefix so new UI code never depends on the old branding.
 
 ## Targets
 
@@ -37,9 +37,9 @@ next poll is suppressed so PastePal does not re-record its own paste.
 
 ## Data model
 
-`FlycutClipping` represents both kinds of history entries:
+`PastePalClipping` represents both kinds of history entries:
 
-- `clipKind`: `FlycutClipKindText` or `FlycutClipKindImage`.
+- `clipKind`: `PastePalClipKindText` or `PastePalClipKindImage`.
 - Text: `contents`, type, and display string, as in Flycut.
 - Image: `imageHash` (SHA-256 hex), `imageFile` (file name on disk),
   `imageUTI`, pixel dimensions, and byte size. `contents` holds a human-readable
@@ -51,7 +51,7 @@ text from being deduplicated.
 
 ## History stores
 
-`FlycutStore` is an array of clippings ordered newest first. Insertion always
+`PastePalStore` is an array of clippings ordered newest first. Insertion always
 happens at index 0; when the array grows beyond `rememberNum`, the oldest entry
 is deleted. That sliding window is shared by text and images.
 
@@ -60,7 +60,7 @@ There are two stores:
 - The main history (`clippingStore`).
 - The favorites store (`favoritesStore`).
 
-When the user browses favorites, `FlycutOperator` temporarily points
+When the user browses favorites, `PastePalOperator` temporarily points
 `clippingStore` at the favorites store and keeps the previous store in
 `stashedStore`. New clipboard captures are still written to the history store
 via the operator's internal `historyStore` accessor. `mergeList` only merges
@@ -137,12 +137,97 @@ Text pasteboard output is unchanged from Flycut.
 - The status-bar icon is a monochrome template image, so macOS handles light and
   dark menu bars automatically.
 - The menu lists recent clippings with a 32-pixel thumbnail for image entries.
-- `BezelWindow` has a text mode and an image mode. Image mode shows a preview
-  decoded at a maximum of 640 pixels plus one line of dimensions/format/size
-  text, so the bezel does not grow with the source image.
-- The image storage limit is edited in Preferences > General. The input row is
-  added programmatically so the existing XIB does not need a risky structural
-  change.
+- The image storage limit and the language menu are edited in
+  Preferences > General. Their rows are added programmatically so the existing
+  XIB does not need a risky structural change.
+
+## Bezel window
+
+`BezelWindow` is a borderless, non-activating `NSPanel` built entirely in code
+(no nib). It becomes key so the search field can receive text, sits at the
+screen-saver window level, and draws a dark `NSVisualEffectView` background with
+a 20-point corner radius and a gradient/highlight overlay. `bezelAlpha` affects
+only the background layer, not the text.
+
+Fixed sizes keep layout deterministic:
+
+| State | Size |
+| --- | --- |
+| List or image grid | 872 × 642 |
+| Search with results | 872 × 438 |
+| Search with no results | 872 × 302 |
+| Image preview open | 1120 × 642 (800 list + 320 preview) |
+
+The layout consists of a 72-point header (brand, search field, five-segment
+filter: All, Text, Images, Links, ★ Favorites), a scrolling list, and a
+44-point footer showing only the localized result count. The list is an
+`NSScrollView` with a flipped document view and manually laid-out `BezelRowView`
+rows (51 points comfortable, 43 compact). Text rows show an index, an optional
+source-app icon, an elastic single-line display string, and a timestamp; image
+rows add a 60-point thumbnail. The system scroller is hidden and a 3-point
+custom indicator is drawn at the right edge.
+
+Images switch the document view to a two-column grid of 240-point cards. Space
+opens the side preview, which shows the full image and metadata plus
+Paste/Favorite/Delete buttons.
+
+### Model and navigation
+
+`PastePalBezelModel` owns the currently displayed store array, the filter, and
+the query. It produces `filteredClippings` and maps visible slots back to real
+store indices. `PastePalClipping+Bezel` supplies the single-line display string,
+link detection, query matching, and highlight ranges; it does not change the
+existing menu `displayString`.
+
+Navigation clamps at the ends unless `wraparoundBezel` is enabled. Page Up/Down
+move by one viewport. Command-1 through Command-9 and Command-0 map the visible
+row to a store index, so filters and search never paste the wrong item.
+
+### Event routing and focus latch
+
+`BezelWindow sendEvent:` handles `flagsChanged` and list-mode key presses in one
+place. When the search field is first responder, key events go to its field
+editor instead; `control:textView:doCommandBySelector:` intercepts arrow keys,
+Page Up/Down, Return, and Esc, but returns NO while `hasMarkedText` is true so
+input methods keep composing. `performKeyEquivalent:` only consumes
+Command-1 through Command-0 and Command-, so Command-A/C/V still work in the
+search field.
+
+`PastePalBezelFocusState` protects the common hold-Shift-Command-V flow. When
+the bezel is not sticky, pressing `/` or clicking the search field latches the
+focus state before the modifier keys are released, which prevents the release
+from immediately pasting. The latch resets only on paste or close; clearing the
+search does not reset it. Sticky mode never pastes on modifier release.
+
+### Favorites
+
+`PastePalOperator` exposes index-based `clearItemAtIndex:` and
+`saveItemAtIndexToFavorites:`. Pressing `F` moves the selected clipping into the
+favorites store and removes it from history, then the list refreshes and selects
+the next row. Selecting the ★ Favorites filter switches the operator to the
+favorites store; closing the bezel restores the stashed history store.
+
+## Localization
+
+All user-visible strings added for the bezel and the language menu go through
+`NSLocalizedString` / `NSLocalizedStringWithDefaultValue`, with English as the
+default fallback. Resources:
+
+- `English.lproj` and `zh-Hans.lproj`
+- `Localizable.strings` — bezel, preferences, alerts, relative time
+- `InfoPlist.strings` — Apple Events usage description
+- `ShortcutRecorder.strings` — hotkey recorder labels and validation messages
+- `MainMenu.xib` — menu bar, preferences tabs, and General/Hotkeys labels;
+  object IDs and connections are identical between the two translations
+
+The General tab's Language menu stores `preferredLanguage` (`system`,
+`zh-Hans`, or `en`). On launch, before `NSApplicationMain`, `main.m` writes the
+selected language to the app domain's `AppleLanguages` (or removes the override
+for Follow System), so nib and strings resolution pick the right `.lproj`.
+Changing the language prompts for a restart because bundles are resolved once at
+launch. Date formatting uses `PastePalDisplayLocale()`, derived from the loaded
+bundle localization, so dates follow the in-app language rather than the system
+locale.
 
 ## Build and CI
 
