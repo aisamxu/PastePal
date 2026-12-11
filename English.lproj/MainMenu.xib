@@ -126,7 +126,7 @@
                         <autoresizingMask key="autoresizingMask"/>
                         <font key="font" metaFont="system"/>
                         <tabViewItems>
-                            <tabViewItem label="General" identifier="net.sf.jumpcut.preferences.general.tiff" id="359">
+                            <tabViewItem label="General" identifier="io.github.aisamxu.PastePal.preferences.general" id="359">
                                 <view key="view" id="360">
                                     <rect key="frame" x="0.0" y="0.0" width="507" height="520"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
@@ -591,7 +591,7 @@
                                     </constraints>
                                 </view>
                             </tabViewItem>
-                            <tabViewItem label="Hotkeys" identifier="net.sf.jumpcut.preferences.hotkey.tiff" id="346">
+                            <tabViewItem label="Hotkeys" identifier="io.github.aisamxu.PastePal.preferences.hotkey" id="346">
                                 <view key="view" id="347">
                                     <rect key="frame" x="0.0" y="0.0" width="507" height="520"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
@@ -637,7 +637,7 @@
                                     </subviews>
                                 </view>
                             </tabViewItem>
-                            <tabViewItem label="Appearance" identifier="net.sf.jumpcut.preferences.appearance.tiff" id="whe-Ak-H3h" userLabel="Appearance">
+                            <tabViewItem label="Appearance" identifier="io.github.aisamxu.PastePal.preferences.appearance" id="whe-Ak-H3h" userLabel="Appearance">
                                 <view key="view" id="hA0-Jo-KpB">
                                     <rect key="frame" x="0.0" y="0.0" width="507" height="471"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
@@ -653,7 +653,7 @@
                                     </subviews>
                                 </view>
                             </tabViewItem>
-                            <tabViewItem label="Acknowledgements" identifier="net.sf.jumpcut.preferences.acknowledgements.tiff" id="352">
+                            <tabViewItem label="Acknowledgements" identifier="io.github.aisamxu.PastePal.preferences.acknowledgements" id="352">
                                 <view key="view" id="353">
                                     <rect key="frame" x="0.0" y="0.0" width="507" height="471"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>

@@ -1,37 +1,35 @@
 //
-//  FlycutOperator.h
-//  Flycut
+//  PastePalOperator.h
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 
-// FlycutOperator owns and interacts with the FlycutStores, providing
+// PastePalOperator owns and interacts with the PastePalStores, providing
 // manipulation of the stores.
 
-#ifndef FlycutOperator_h
-#define FlycutOperator_h
+#ifndef PastePalOperator_h
+#define PastePalOperator_h
 
-#import "FlycutStore.h"
+#import "PastePalStore.h"
 
 @class PastePalImageStore;
 
-@protocol FlycutOperatorDelegate <NSObject>
+@protocol PastePalOperatorDelegate <NSObject>
 @optional
 - (NSString*)alertWithMessageText:(NSString*)message informationText:(NSString*)information buttonsTexts:(NSArray*)buttons;
 @end
 
-@interface FlycutOperator : NSObject <FlycutStoreDeleteDelegate> {
+@interface PastePalOperator : NSObject <PastePalStoreDeleteDelegate> {
     int							stackPosition;
     int							favoritesStackPosition;
     int							stashedStackPosition;
 
-    FlycutStore				*clippingStore;
-    FlycutStore				*favoritesStore;
-    FlycutStore				*stashedStore;
+    PastePalStore				*clippingStore;
+    PastePalStore				*favoritesStore;
+    PastePalStore				*stashedStore;
 
     // 图片文件存储；图片条目只保存元数据，二进制落盘
     PastePalImageStore      *imageStore;
@@ -56,10 +54,13 @@
 -(NSString*)getPasteFromStackPosition;
 -(NSString*)getPasteFromIndex:(int) position;
 // 返回完整剪贴条目，供调用方区分文本/图片；pasteMovesToTop 行为与 getPasteFromIndex 一致
--(FlycutClipping *)getClippingFromStackPosition;
--(FlycutClipping *)getClippingFromIndex:(int) position;
+-(PastePalClipping *)getClippingFromStackPosition;
+-(PastePalClipping *)getClippingFromIndex:(int) position;
 -(bool) saveFromStack;
 -(bool)clearItemAtStackPosition;
+// 按当前 store 的真实下标删除/移入收藏，供多行浮窗使用
+-(bool)clearItemAtIndex:(int)index;
+-(bool)saveItemAtIndexToFavorites:(int)index;
 -(void)clearList;
 -(void)mergeList;
 
@@ -100,7 +101,7 @@
 // Clippings Store related
 -(int)jcListCount;
 -(int)rememberNum;
--(FlycutClipping*)clippingAtStackPosition;
+-(PastePalClipping*)clippingAtStackPosition;
 -(NSArray *) previousDisplayStrings:(int)howMany containing:(NSString*)search;
 // 与 previousDisplayStrings 顺序一致，供菜单设置图片缩略图
 -(NSArray *) previousClippings:(int)howMany containing:(NSString*)search;
@@ -129,12 +130,12 @@
 -(void)setImageStore:(PastePalImageStore *)store;
 -(void)setDisableStoreTo:(bool) value;
 -(bool)storeDisabled;
--(void)setClippingsStoreDelegate:(id<FlycutStoreDelegate>) delegate;
--(void)setFavoritesStoreDelegate:(id<FlycutStoreDelegate>) delegate;
+-(void)setClippingsStoreDelegate:(id<PastePalStoreDelegate>) delegate;
+-(void)setFavoritesStoreDelegate:(id<PastePalStoreDelegate>) delegate;
 
 /** optional delegate (not retained) */
-@property (nonatomic, nullable, assign) id<FlycutOperatorDelegate> delegate;
+@property (nonatomic, nullable, assign) id<PastePalOperatorDelegate> delegate;
 
 @end
 
-#endif /* FlycutOperator_h */
+#endif /* PastePalOperator_h */

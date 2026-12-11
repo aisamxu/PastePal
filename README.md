@@ -11,9 +11,14 @@ AppKit.
 ## Features
 
 - Text and image clipboard history in a single timeline
-- Global hotkey (Shift-Command-V by default) with the translucent bezel
-- Search, favorites, merge, delete, and clear
-- Image thumbnails in the menu and a large preview in the bezel
+- Global hotkey (Shift-Command-V by default) with a multi-row bezel showing ten
+  clippings at a time
+- Live search plus All, Text, Images, Links, and Favorites filters
+- Image grid and a side preview with dimensions, format, size, source, and
+  paste/favorite/delete actions
+- Favorites, merge, delete, and clear
+- English and Simplified Chinese interfaces with an in-app language switch
+  (PastePal restarts to apply the change)
 - Image deduplication by SHA-256: copying the same image again moves it to the top
 - One sliding-window limit for text and images (`rememberNum`, 40 by default)
 - Configurable image storage cap (500 MB by default) and a 50 MB per-image limit
@@ -64,9 +69,17 @@ Then turn the PastePal login item off and on again in System Settings.
 ## Usage
 
 - Copy normally. PastePal records text and images in the background.
-- Press Shift-Command-V to open the bezel; use the arrow keys to browse,
-  Return to paste, and Esc to close.
-- Press Command-, or choose Preferences from the menu for settings.
+- Press Shift-Command-V to open the bezel. Use Up/Down (or `j`/`k`) to browse,
+  Return to paste, Space to preview an image, `F` to move the selection to
+  favorites, Backspace to delete it, and Esc to clear the search or close.
+- Click a filter or type in the search field to narrow the list. Command-1
+  through Command-9 (Command-0 for the tenth row) paste the corresponding
+  visible row directly.
+- Press `/` (or the configured focus-search shortcut) to jump into the search
+  field. Search ignores case and matches text, image descriptions, and source
+  app names.
+- Press Command-, or choose Preferences from the menu for settings, including
+  the interface language (Follow System, Simplified Chinese, or English).
 - The menu-bar menu lists recent clippings. Option-click the menu-bar icon to
   pause or resume clipboard tracking.
 - See [help.md](help.md) for the complete keyboard reference.
@@ -110,6 +123,12 @@ xcodebuild \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
+
+Localization resources live in `English.lproj` and `zh-Hans.lproj`:
+`Localizable.strings`, `InfoPlist.strings`, `ShortcutRecorder.strings`, and a
+translated `MainMenu.xib`. The language preference is stored in
+`preferredLanguage` and is applied at launch by `main.m` through
+`AppleLanguages`.
 
 The project has three targets:
 

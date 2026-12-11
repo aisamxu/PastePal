@@ -7,17 +7,17 @@
 //
 
 #import <XCTest/XCTest.h>
-#import "FlycutEngine/FlycutClipping.h"
+#import "PastePalEngine/PastePalClipping.h"
 
 @interface PastePalTests : XCTestCase
 @end
 
 @implementation PastePalTests
 
-- (FlycutClipping *)clippingWithContents:(NSString *)contents
+- (PastePalClipping *)clippingWithContents:(NSString *)contents
 {
     // 引擎代码使用 MRC，测试 target 同样关闭 ARC，返回前交给自动释放池
-    return [[[FlycutClipping alloc] initWithContents:contents
+    return [[[PastePalClipping alloc] initWithContents:contents
                                             withType:@"NSStringPboardType"
                                    withDisplayLength:40
                                 withAppLocalizedName:@"Finder"
@@ -27,21 +27,21 @@
 
 - (void)testDisplayStringUsesFirstLine
 {
-    FlycutClipping *clipping = [self clippingWithContents:@"first line\nsecond line"];
+    PastePalClipping *clipping = [self clippingWithContents:@"first line\nsecond line"];
     XCTAssertEqualObjects([clipping displayString], @"first line");
 }
 
 - (void)testDisplayStringTruncatesLongLine
 {
-    FlycutClipping *clipping = [self clippingWithContents:@"0123456789012345678901234567890123456789ABC"];
+    PastePalClipping *clipping = [self clippingWithContents:@"0123456789012345678901234567890123456789ABC"];
     XCTAssertEqualObjects([clipping displayString], @"0123456789012345678901234567890123456789…");
 }
 
 - (void)testClippingsWithSameContentsAreEqual
 {
-    FlycutClipping *first = [self clippingWithContents:@"same content"];
-    FlycutClipping *second = [self clippingWithContents:@"same content"];
-    FlycutClipping *different = [self clippingWithContents:@"other content"];
+    PastePalClipping *first = [self clippingWithContents:@"same content"];
+    PastePalClipping *second = [self clippingWithContents:@"same content"];
+    PastePalClipping *different = [self clippingWithContents:@"other content"];
 
     XCTAssertEqualObjects(first, second);
     XCTAssertNotEqualObjects(first, different);
@@ -49,7 +49,7 @@
 
 - (void)testMetadataIsRetained
 {
-    FlycutClipping *clipping = [self clippingWithContents:@"metadata"];
+    PastePalClipping *clipping = [self clippingWithContents:@"metadata"];
     XCTAssertEqualObjects([clipping type], @"NSStringPboardType");
     XCTAssertEqualObjects([clipping appLocalizedName], @"Finder");
     XCTAssertEqualObjects([clipping appBundleURL], @"/System/Library/CoreServices/Finder.app");

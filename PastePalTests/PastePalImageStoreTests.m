@@ -9,8 +9,8 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
-#import "FlycutEngine/PastePalImageStore.h"
-#import "FlycutEngine/FlycutClipping.h"
+#import "PastePalEngine/PastePalImageStore.h"
+#import "PastePalEngine/PastePalClipping.h"
 
 // 用 CoreGraphics 生成纯色 PNG，避免依赖测试资源文件
 static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat green, CGFloat blue)
@@ -77,10 +77,10 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
     [super tearDown];
 }
 
-- (FlycutClipping *)clippingForData:(NSData *)data file:(NSString *)file
+- (PastePalClipping *)clippingForData:(NSData *)data file:(NSString *)file
 {
     NSString *hash = [PastePalImageStore sha256HexForData:data];
-    return [[[FlycutClipping alloc] initWithImageHash:hash
+    return [[[PastePalClipping alloc] initWithImageHash:hash
                                                  file:file
                                                   uti:@"public.png"
                                            pixelWidth:1
@@ -142,7 +142,7 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
     NSString *again = [imageStore saveData:data hash:hash uti:@"public.png" error:&error];
     XCTAssertEqualObjects(again, file);
 
-    FlycutClipping *clipping = [self clippingForData:data file:file];
+    PastePalClipping *clipping = [self clippingForData:data file:file];
     XCTAssertEqualObjects([imageStore dataForClipping:clipping], data);
     XCTAssertEqualObjects([imageStore pathForImageFile:file],
                           [tempDirectory stringByAppendingPathComponent:file]);
@@ -158,7 +158,7 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
                                     error:&error];
     XCTAssertNotNil(file);
 
-    FlycutClipping *clipping = [self clippingForData:data file:file];
+    PastePalClipping *clipping = [self clippingForData:data file:file];
     NSImage *thumbnail = [imageStore thumbnailForClipping:clipping maxPixelSize:8];
     XCTAssertNotNil(thumbnail);
     // 40x20 等比缩放到最大边 8，宽应为 8、高为 4
@@ -174,7 +174,7 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
                                      hash:[PastePalImageStore sha256HexForData:data]
                                       uti:@"public.png"
                                     error:&error];
-    FlycutClipping *clipping = [self clippingForData:data file:file];
+    PastePalClipping *clipping = [self clippingForData:data file:file];
 
     NSDictionary *representations = [imageStore pasteboardRepresentationsForClipping:clipping];
     XCTAssertNotNil(representations);

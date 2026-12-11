@@ -1,15 +1,13 @@
 //
 //  AppController.m
-//  Flycut
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 
-// AppController owns and interacts with the FlycutOperator, providing a user
+// AppController owns and interacts with the PastePalOperator, providing a user
 // interface and platform-specific mechanisms.
 
 #import <Cocoa/Cocoa.h>
@@ -17,26 +15,36 @@
 #import "BezelWindow.h"
 #import "SRRecorderControl.h"
 #import "SRKeyCodeTransformer.h"
-#import "FlycutOperator.h"
+#import "PastePalOperator.h"
 #import "SGHotKey.h"
 
 @class SGHotKey;
+@class PastePalBezelModel;
+@class PastePalBezelFocusState;
 
-@interface AppController : NSObject <NSMenuDelegate, NSApplicationDelegate, FlycutStoreDelegate, FlycutOperatorDelegate, BezelWindowDelegate> {
+@interface AppController : NSObject <NSMenuDelegate, NSApplicationDelegate, PastePalStoreDelegate, PastePalOperatorDelegate, BezelWindowDelegate> {
     BezelWindow					*bezel;
 	SGHotKey					*mainHotKey;
 	IBOutlet SRRecorderControl	*mainRecorder;
+	SRRecorderControl			*searchRecorder;
 	IBOutlet NSPanel			*prefsPanel;
 	IBOutlet NSTextView			*acknowledgementsView;
 	IBOutlet NSBox			  *appearancePanel;
 	int							mainHotkeyModifiers;
 	SRKeyCodeTransformer        *srTransformer;
 	BOOL						isBezelDisplayed;
-	BOOL						isBezelPinned; // Currently not used
+	BOOL						isBezelPinned; // stickyBezel 打开时为 YES，窗口失焦不自动关闭
 	NSString					*currentKeycodeCharacter;
     NSDateFormatter*            dateFormat;
 
-    FlycutOperator				*flycutOperator;
+    PastePalOperator				*pastePalOperator;
+    PastePalBezelModel           *bezelModel;
+    PastePalBezelFocusState      *bezelFocusState;
+    // 「浮窗」偏好页控件，恢复默认设置时需要直接更新
+    NSSegmentedControl          *bezelTruncationControl;
+    NSSegmentedControl          *bezelRowDensityControl;
+    NSButton                    *bezelSourceIconCheckbox;
+    NSButton                    *bezelAutoScrollCheckbox;
 
     // Status item -- the little icon in the menu bar
     NSStatusItem *statusItem;
@@ -67,7 +75,7 @@
     NSPasteboard *jcPasteboard;
     // Track the clipboard count so we only act when its contents change
     NSNumber *pbCount;
-    //stores PasteboardCount for internal Flycut pasteboard actions so they don't trigger any events
+    //stores PasteboardCount for internal PastePal pasteboard actions so they don't trigger any events
     NSNumber *pbBlockCount;
     //Preferences
 	NSDictionary *standardPreferences;
@@ -98,9 +106,24 @@
 -(void) showBezel;
 -(void) hideBezel;
 -(void) processBezelKeyDown:(NSEvent *)theEvent;
--(void) processBezelMouseEvents:(NSEvent *)theEvent;
+-(BOOL) processBezelKeyEquivalent:(NSEvent *)theEvent;
 -(void) metaKeysReleased;
 -(void) windowDidResignKey:(NSNotification *)notification;
+-(void) bezelFilterDidChange:(PastePalBezelFilter)filter;
+-(void) bezelQueryDidChange:(NSString *)query;
+-(void) bezelSearchFieldDidBeginEditing;
+-(void) bezelSearchMoveBy:(NSInteger)delta;
+-(void) bezelSearchPageBy:(NSInteger)rows;
+-(void) bezelSearchCommit;
+-(void) bezelSearchCancel;
+-(void) bezelDidSelectIndex:(NSInteger)index;
+-(void) bezelDidActivateIndex:(NSInteger)index;
+-(void) bezelPreviewDidRequestPaste;
+-(void) bezelPreviewDidRequestFavorite;
+-(void) bezelPreviewDidRequestDelete;
+-(void) bezelPreviewDidRequestClose;
+-(NSImage *) bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
+-(NSImage *) bezelPreviewImageForClipping:(PastePalClipping *)clipping;
 
 // Menu related
 -(void) updateMenu;
@@ -113,8 +136,6 @@
 -(IBAction) setFavoritesRememberNumPref:(id)sender;
 -(IBAction) setDisplayNumPref:(id)sender;
 -(IBAction) setBezelAlpha:(id)sender;
--(IBAction) setBezelHeight:(id)sender;
--(IBAction) setBezelWidth:(id)sender;
 -(IBAction) switchMenuIcon:(id)sender;
 -(IBAction) toggleLoadOnStartup:(id)sender;
 -(IBAction) toggleMainHotKey:(id)sender;

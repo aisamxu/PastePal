@@ -1,0 +1,6 @@
+/*
+ * InfoPlist.strings (Simplified Chinese)
+ * PastePal
+ */
+
+"NSAppleEventsUsageDescription" = "PastePal 需要此权限将剪贴内容粘贴到其他应用，并将自身添加到登录项。";

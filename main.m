@@ -1,17 +1,28 @@
 //
 //  main.m
-//  Flycut
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 
 #import <Cocoa/Cocoa.h>
 
 int main(int argc, char *argv[])
 {
-    return NSApplicationMain(argc,  (const char **) argv);
+    @autoreleasepool {
+        // 语言偏好必须在 MainMenu.xib 加载前写入 AppleLanguages，
+        // 这样 nib、Localizable.strings 与 InfoPlist.strings 才会选中对应语言。
+        NSString *preferredLanguage = [[NSUserDefaults standardUserDefaults] stringForKey:@"preferredLanguage"];
+        if (preferredLanguage.length > 0) {
+            if ([preferredLanguage isEqualToString:@"system"]) {
+                [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"AppleLanguages"];
+            } else {
+                [[NSUserDefaults standardUserDefaults] setObject:[NSArray arrayWithObject:preferredLanguage]
+                                                          forKey:@"AppleLanguages"];
+            }
+        }
+    }
+    return NSApplicationMain(argc, (const char **)argv);
 }

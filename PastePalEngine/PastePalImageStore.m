@@ -4,7 +4,7 @@
 //
 
 #import "PastePalImageStore.h"
-#import "FlycutClipping.h"
+#import "PastePalClipping.h"
 #import <ImageIO/ImageIO.h>
 #import <CommonCrypto/CommonDigest.h>
 
@@ -180,7 +180,7 @@ static NSError *PastePalImageStoreError(NSString *message)
     return [savedFile autorelease];
 }
 
--(NSData *) dataForClipping:(FlycutClipping *)clipping
+-(NSData *) dataForClipping:(PastePalClipping *)clipping
 {
     if (![clipping isImage]) {
         return nil;
@@ -193,7 +193,7 @@ static NSError *PastePalImageStoreError(NSString *message)
     return [NSData dataWithContentsOfFile:path];
 }
 
--(NSImage *) imageForClipping:(FlycutClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
+-(NSImage *) imageForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
 {
     if (![clipping isImage] || [[clipping imageHash] length] == 0) {
         return nil;
@@ -235,7 +235,7 @@ static NSError *PastePalImageStoreError(NSString *message)
     return [image autorelease];
 }
 
--(NSImage *) thumbnailForClipping:(FlycutClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
+-(NSImage *) thumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
 {
     return [self imageForClipping:clipping maxPixelSize:maxPixelSize];
 }
@@ -262,7 +262,7 @@ static NSError *PastePalImageStoreError(NSString *message)
     return data;
 }
 
--(NSDictionary *) pasteboardRepresentationsForClipping:(FlycutClipping *)clipping
+-(NSDictionary *) pasteboardRepresentationsForClipping:(PastePalClipping *)clipping
 {
     if (![clipping isImage] || [[clipping imageHash] length] == 0) {
         return nil;

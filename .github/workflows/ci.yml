@@ -32,8 +32,8 @@ jobs:
           for target in PastePal PastePalHelper PastePalTests; do
             grep -q "\"$target\"" targets.json || { echo "Missing target: $target"; exit 1; }
           done
-          if grep -qE 'Flycut-iOS|FlycutHelper|"Flycut"' targets.json; then
-            echo "Legacy Flycut or iOS targets must not exist in the PastePal project."
+          if grep -q 'PastePal-iOS' targets.json; then
+            echo "iOS targets must not exist in the PastePal project."
             exit 1
           fi
 

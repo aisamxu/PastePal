@@ -1,75 +1,128 @@
 //
 //  BezelWindow.h
-//  Flycut
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
-
 
 #import <Cocoa/Cocoa.h>
-#import "RoundRecBezierPath.h"
-#import "RoundRecTextField.h"
+#import "PastePalBezelModel.h"
+
+@class PastePalClipping;
+@class BezelRowView;
+@class BezelGridItemView;
+@class BezelPreviewView;
+@class BezelEmptyView;
+@class BezelScrollIndicatorView;
+@class BezelRootView;
 
 @protocol BezelWindowDelegate <NSWindowDelegate>
 
+// 列表态按键；搜索框聚焦时可打印字符不会走到这里
 -(void)processBezelKeyDown:(NSEvent *)theEvent;
--(void)processBezelMouseEvents:(NSEvent *)theEvent;
 -(void)metaKeysReleased;
+// 返回 YES 表示窗口快捷键已处理（⌘1–0、⌘,），否则交回 AppKit
+-(BOOL)processBezelKeyEquivalent:(NSEvent *)theEvent;
+
+-(void)bezelFilterDidChange:(PastePalBezelFilter)filter;
+-(void)bezelQueryDidChange:(NSString *)query;
+-(void)bezelSearchFieldDidBeginEditing;
+
+// 搜索框内的方向键/翻页/回车/Esc 路由
+-(void)bezelSearchMoveBy:(NSInteger)delta;
+-(void)bezelSearchPageBy:(NSInteger)rows;
+-(void)bezelSearchCommit;
+-(void)bezelSearchCancel;
+
+-(void)bezelDidSelectIndex:(NSInteger)index;
+-(void)bezelDidActivateIndex:(NSInteger)index;
+
+-(void)bezelPreviewDidRequestPaste;
+-(void)bezelPreviewDidRequestFavorite;
+-(void)bezelPreviewDidRequestDelete;
+-(void)bezelPreviewDidRequestClose;
+
+-(NSImage *)bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
+-(NSImage *)bezelPreviewImageForClipping:(PastePalClipping *)clipping;
 
 @end
 
+/**
+ * 多行剪贴板浮窗。
+ *
+ * 只负责渲染与输入转发：条目筛选、选中位置和 store 映射由 PastePalBezelModel
+ * 与 AppController 维护。窗口完全由代码创建，不依赖 nib。
+ */
 @interface BezelWindow : NSPanel {
-	// "n of n" text in bezel
-	NSString			*charString; // Slightly misleading, as this can be longer than one character
-	NSString			*title;
-	// Clipping text shown in bezel
-	NSString			*bezelText;
-	NSString			*sourceText;
-	NSString			*dateText;
-	NSImage			 *sourceIconImage;
-	NSImage				*icon;
-	Boolean			 showSourceField;
-	NSImageView		 *sourceIcon;
-	RoundRecTextField	*sourceFieldBackground;
-	RoundRecTextField	*sourceFieldApp;
-	RoundRecTextField	*sourceFieldDate;
-	RoundRecTextField	*textField;
-	RoundRecTextField	*charField;
-	NSImageView			*iconView;
-	// 图片预览模式：大图 + 一行尺寸/格式说明
-	NSImageView			*previewImageView;
-	Boolean			 imageMode;
-	id<BezelWindowDelegate>	delegate;
-    Boolean             color;
+    id<BezelWindowDelegate> bezelDelegate;
+
+    BezelRootView *rootView;
+    NSVisualEffectView *effectView;
+    NSView *backgroundView;
+    NSImageView *brandIconView;
+    NSTextField *brandLabel;
+    NSSearchField *searchField;
+    NSSegmentedControl *filterControl;
+    NSScrollView *scrollView;
+    NSView *documentView;
+    NSView *footerView;
+    NSTextField *footerLabel;
+    BezelEmptyView *emptyView;
+    BezelPreviewView *previewView;
+    BezelScrollIndicatorView *scrollIndicator;
+
+    NSArray *clippings;
+    NSMutableArray *rowViews;
+    NSInteger selectedIndex;
+    NSString *query;
+    PastePalBezelFilter filter;
+    NSInteger totalCount;
+    BOOL showingGrid;
+    BOOL previewVisible;
+    BOOL suppressSearchNotifications;
+    BOOL didLayoutOnce;
 }
 
-- (id)initWithContentRect:(NSRect)contentRect
-				styleMask:(NSUInteger)aStyle
-				  backing:(NSBackingStoreType)bufferingType
-					defer:(BOOL)flag
-			   showSource:(BOOL)showSource;
+- (id)initWithContentRect:(NSRect)contentRect;
 
-- (NSColor *)roundedBackgroundWithRect:(NSRect)bgRect withRadius:(float)radius withAlpha:(float)alpha;
-- (NSColor *)sizedBezelBackgroundWithRadius:(float)radius withAlpha:(float)alpha;
+- (void)setBezelDelegate:(id<BezelWindowDelegate>)newDelegate;
 
-- (NSString *)title;
-- (void)setTitle:(NSString *)newTitle;
-- (NSString *)text;
-- (void)setText:(NSString *)newText;
-// 切换为图片预览模式；displayText 显示在底部一行
-- (void)setImage:(NSImage *)image displayText:(NSString *)newText;
-- (void)setColor:(BOOL)value;
-- (void)setCharString:(NSString *)newChar;
+// 打开浮窗前重置：清空搜索、筛选归全部、关闭预览、回到第 1 条
+- (void)resetForDisplay;
+
+- (void)updateWithClippings:(NSArray *)newClippings
+              selectedIndex:(NSInteger)newSelectedIndex
+                      query:(NSString *)newQuery
+                     filter:(PastePalBezelFilter)newFilter
+                 totalCount:(NSInteger)newTotalCount;
+
+- (void)setSelectedIndex:(NSInteger)newIndex;
+- (NSInteger)selectedIndex;
+
 - (void)setAlpha:(float)newValue;
-- (void)setSource:(NSString *)newSource;
-- (void)setDate:(NSString *)newDate;
-- (void)setSourceIcon:(NSImage *)newSourceIcon;
 
-- (id<BezelWindowDelegate>)delegate;
-- (void)setDelegate:(id<BezelWindowDelegate>)newDelegate;
+- (void)focusSearchField;
+- (void)unfocusSearchField;
+- (BOOL)isSearchFieldFocused;
+
+// 可见区域第一条的筛选后下标，用于 ⌘1–0 映射
+- (NSInteger)firstVisibleIndex;
+// 把筛选后第 index 条滚到视口顶部；用于清空搜索后恢复原滚动位置
+- (void)scrollToFirstVisibleIndex:(NSInteger)index;
+// 一屏可移动的条目数
+- (NSInteger)pageStep;
+- (BOOL)isShowingImageGrid;
+- (BOOL)isPreviewVisible;
+
+- (void)showPreviewForClipping:(PastePalClipping *)clipping
+                         image:(NSImage *)image
+                       details:(NSArray *)details
+                         title:(NSString *)title;
+- (void)hidePreview;
+
+// 偏好变化后重新读取截断方式、行密度等并刷新
+- (void)reloadPreferences;
 
 @end

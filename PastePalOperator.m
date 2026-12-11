@@ -1,31 +1,29 @@
 //
-//  FlycutOperator.m
-//  Flycut
+//  PastePalOperator.m
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 
-// FlycutOperator owns and interacts with the FlycutStores, providing
+// PastePalOperator owns and interacts with the PastePalStores, providing
 // manipulation of the stores.
 
 #import <Foundation/Foundation.h>
-#import "FlycutOperator.h"
+#import "PastePalOperator.h"
 #import "PastePalImageStore.h"
 
-#ifdef FLYCUT_MAC
+#ifdef PASTEPAL_MAC
 #import "AppController.h"
 #endif
 
-@interface FlycutOperator ()
+@interface PastePalOperator ()
 // 当前历史 store：浏览收藏时 clippingStore 会临时指向 favoritesStore
--(FlycutStore *) historyStore;
+-(PastePalStore *) historyStore;
 @end
 
-@implementation FlycutOperator {
+@implementation PastePalOperator {
 	NSDateFormatter *dateFormatterForFilename;
 	NSDateFormatter *dateFormatterForDirectory;
 }
@@ -74,16 +72,16 @@
 	saveSelector = selector;
 	saveTarget = target;
 
-	// Initialize the FlycutStore
+	// Initialize the PastePalStore
 	[self initializeStoresAndLoadContents];
 
 	// Stack position starts @ 0 by default
 	stackPosition = favoritesStackPosition = stashedStackPosition = 0;
 }
 
--(FlycutStore*) allocInitFlycutStoreRemembering:(int) remembering
+-(PastePalStore*) allocInitPastePalStoreRemembering:(int) remembering
 {
-	return [[FlycutStore alloc] initRemembering:remembering
+	return [[PastePalStore alloc] initRemembering:remembering
 									 displaying:displayNum
 							  withDisplayLength:displayLength];
 }
@@ -93,7 +91,7 @@
 	// Fixme - These stores are not released anywhere.
 	if ( !clippingStore )
 	{
-		clippingStore = [self allocInitFlycutStoreRemembering:[[NSUserDefaults standardUserDefaults] integerForKey:@"rememberNum"]];
+		clippingStore = [self allocInitPastePalStoreRemembering:[[NSUserDefaults standardUserDefaults] integerForKey:@"rememberNum"]];
 		clippingStore.deleteDelegate = self;
 	}
 	else
@@ -104,7 +102,7 @@
 
 	if ( ! favoritesStore )
 	{
-		favoritesStore = [self allocInitFlycutStoreRemembering:[[NSUserDefaults standardUserDefaults] integerForKey:@"favoritesRememberNum"]];
+		favoritesStore = [self allocInitPastePalStoreRemembering:[[NSUserDefaults standardUserDefaults] integerForKey:@"favoritesRememberNum"]];
 		favoritesStore.deleteDelegate = self;
 	}
 	else
@@ -154,10 +152,14 @@
 		! [[NSUserDefaults standardUserDefaults] boolForKey:@"stifleRememberResizeWarning"]
 		) {
 
-		NSString *choice = [self delegateAlertWithMessageText:@"Resize Stack"
-											  informationText:@"Resizing the stack to a value below its present size will cause clippings to be lost."
-												 buttonsTexts:@[@"Resize", @"Cancel", @"Don't Warn Me Again"]];
-		if ( [choice isEqualToString:@"Cancel"] ) {
+		// 按钮标题本地化后仍用同一份字符串比较结果，避免依赖英文原文
+		NSString *resizeTitle = NSLocalizedString(@"alert.resize.resize", @"Resize");
+		NSString *cancelTitle = NSLocalizedString(@"common.cancel", @"Cancel");
+		NSString *dontWarnTitle = NSLocalizedString(@"alert.resize.dontWarn", @"Don't Warn Me Again");
+		NSString *choice = [self delegateAlertWithMessageText:NSLocalizedString(@"alert.resize.title", @"Resize Stack")
+											  informationText:NSLocalizedString(@"alert.resize.message", @"Resizing the stack to a value below its present size will cause clippings to be lost.")
+												 buttonsTexts:@[resizeTitle, cancelTitle, dontWarnTitle]];
+		if ( [choice isEqualToString:cancelTitle] ) {
 			// Cancel - Change to prior setting.
 			newRemember = oldRemeber;
 			if ( isPrimaryStore ) {
@@ -167,7 +169,7 @@
 				[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithInt:newRemember]
 														 forKey:@"favoritesRememberNum"];
 			}
-		} else if ( [choice isEqualToString:@"Don't Warn Me Again"] ) {
+		} else if ( [choice isEqualToString:dontWarnTitle] ) {
 			// Don't Warn Me Again
 			[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithBool:YES]
 													 forKey:@"stifleRememberResizeWarning"];
@@ -219,11 +221,11 @@
 
 - (NSString*)getPasteFromStackPosition
 {
-	FlycutClipping *clipping = [self getClippingFromStackPosition];
+	PastePalClipping *clipping = [self getClippingFromStackPosition];
 	return [clipping contents];
 }
 
-- (FlycutClipping *)getClippingFromStackPosition
+- (PastePalClipping *)getClippingFromStackPosition
 {
 	if ( [clippingStore jcListCount] > stackPosition ) {
 		return [self getClippingFromIndex: stackPosition];
@@ -241,7 +243,7 @@
 	return [self saveFromStore:clippingStore atIndex:stackPosition withPrefix:prefix];
 }
 
-- (bool)saveFromStore:(FlycutStore*)store atIndex:(int)index withPrefix:(NSString*) prefix
+- (bool)saveFromStore:(PastePalStore*)store atIndex:(int)index withPrefix:(NSString*) prefix
 {
     // 图片条目没有可保存的文本内容；二进制已在 Images 目录中
     if ( [store jcListCount] > index && [[store clippingAtPosition:index] isImage] ) {
@@ -284,7 +286,7 @@
         NSString *baseDirectoryString = nil;
         NSString *fileNameWithPath = nil;
 
-#ifdef FLYCUT_MAC
+#ifdef PASTEPAL_MAC
         if ([AppController isAppSandboxed] && ![prefix isEqualToString:@"Autosave "]) {
             // Since the app is sandboxed and this is not an auto-save, the user might want to say where to save it rather than just put it in ~/Library/Containers/..., so show a save dialog.
 
@@ -353,28 +355,32 @@
 
 - (bool)saveFromStackToFavorites
 {
-    if ( clippingStore != favoritesStore && [clippingStore jcListCount] > stackPosition ) {
-        // Get text from clipping store.
-        [favoritesStore addClipping:[clippingStore clippingAtPosition:stackPosition] ];
-        // clearItemAtStackPosition 内部会做 sweep；收藏已持有同一对象，文件会被保留
-        [self clearItemAtStackPosition];
+    return [self saveItemAtIndexToFavorites:stackPosition];
+}
+
+- (bool)saveItemAtIndexToFavorites:(int)index
+{
+    if ( clippingStore != favoritesStore && index >= 0 && index < [clippingStore jcListCount] ) {
+        // 收藏先持有同一对象，再删除历史；clearItemAtIndex 的 sweep 会保留仍被引用的图片文件
+        [favoritesStore addClipping:[clippingStore clippingAtPosition:index] ];
+        [self clearItemAtIndex:index];
         return YES;
     }
     return NO;
 }
 
 - (NSString*)getPasteFromIndex:(int) position {
-	FlycutClipping *clipping = [self getClippingFromIndex:position];
+	PastePalClipping *clipping = [self getClippingFromIndex:position];
 	return [clipping contents];
 }
 
-- (FlycutClipping *)getClippingFromIndex:(int) position {
+- (PastePalClipping *)getClippingFromIndex:(int) position {
 	if ( position < 0 || position >= [clippingStore jcListCount] ) {
 		DLog(@"Out of bounds request to jcList ignored.");
 		return nil;
 	}
 	// 先取出对象再移动；数组移动不会销毁该对象
-	FlycutClipping *clipping = [clippingStore clippingAtPosition:position];
+	PastePalClipping *clipping = [clippingStore clippingAtPosition:position];
 
 	if ( [[NSUserDefaults standardUserDefaults] boolForKey:@"pasteMovesToTop"] ) {
 		[clippingStore clippingMoveToTop:position];
@@ -474,14 +480,14 @@
 	return disableStore;
 }
 
--(void)setClippingsStoreDelegate:(id<FlycutStoreDelegate>) delegate
+-(void)setClippingsStoreDelegate:(id<PastePalStoreDelegate>) delegate
 {
 	if ( !clippingStore )
 		[self initializeStores];
 	clippingStore.delegate = delegate;
 }
 
--(void)setFavoritesStoreDelegate:(id<FlycutStoreDelegate>) delegate
+-(void)setFavoritesStoreDelegate:(id<PastePalStoreDelegate>) delegate
 {
 	if ( !favoritesStore )
 		[self initializeStores];
@@ -519,7 +525,7 @@
 	return  NO;
 }
 
--(FlycutStore *) historyStore
+-(PastePalStore *) historyStore
 {
     if ( clippingStore == favoritesStore ) {
         return stashedStore;
@@ -567,13 +573,13 @@
     }
 
     // 始终写入历史 store：浏览收藏时 clippingStore 会指向收藏，不能把新图片塞进收藏
-    FlycutStore *history = [self historyStore];
+    PastePalStore *history = [self historyStore];
     BOOL browsingFavorites = (history != clippingStore);
 
     // 图片强制去重，不受 removeDuplicates 文本偏好影响
     int existingIndex = -1;
     for ( int i = 0; i < [history jcListCount]; i++ ) {
-        FlycutClipping *existing = [history clippingAtPosition:i];
+        PastePalClipping *existing = [history clippingAtPosition:i];
         if ( [existing isImage] && [[existing imageHash] isEqualToString:hash] ) {
             existingIndex = i;
             break;
@@ -603,12 +609,12 @@
     }
 
     if ( [displayString length] == 0 ) {
-        displayString = [FlycutClipping imageDisplayStringForUTI:uti
+        displayString = [PastePalClipping imageDisplayStringForUTI:uti
                                                      pixelWidth:pixelWidth
                                                     pixelHeight:pixelHeight
                                                        byteSize:byteSize];
     }
-    FlycutClipping *clipping = [[FlycutClipping alloc] initWithImageHash:hash
+    PastePalClipping *clipping = [[PastePalClipping alloc] initWithImageHash:hash
                                                                     file:file
                                                                      uti:uti
                                                               pixelWidth:pixelWidth
@@ -653,7 +659,7 @@
 
 -(void)enforceImageHistoryLimit
 {
-    FlycutStore *history = [self historyStore];
+    PastePalStore *history = [self historyStore];
     if ( !history ) {
         return;
     }
@@ -669,7 +675,7 @@
     // 只统计历史中的图片；收藏不参与总容量淘汰
     NSInteger totalBytes = 0;
     for ( int i = 0; i < [history jcListCount]; i++ ) {
-        FlycutClipping *clipping = [history clippingAtPosition:i];
+        PastePalClipping *clipping = [history clippingAtPosition:i];
         if ( [clipping isImage] ) {
             totalBytes += [clipping imageByteSize];
         }
@@ -684,7 +690,7 @@
     inhibitAutosaveClippings = YES;
     int index = [history jcListCount] - 1;
     while ( totalBytes > maxBytes && index >= 0 ) {
-        FlycutClipping *clipping = [history clippingAtPosition:index];
+        PastePalClipping *clipping = [history clippingAtPosition:index];
         if ( [clipping isImage] ) {
             totalBytes -= [clipping imageByteSize];
             [history clearItem:index];
@@ -717,9 +723,9 @@
     if ( [self historyStore] && [self historyStore] != favoritesStore ) {
         [stores addObject:[self historyStore]];
     }
-    for ( FlycutStore *store in stores ) {
+    for ( PastePalStore *store in stores ) {
         for ( int i = 0; i < [store jcListCount]; i++ ) {
-            FlycutClipping *clipping = [store clippingAtPosition:i];
+            PastePalClipping *clipping = [store clippingAtPosition:i];
             if ( [clipping isImage] && [[clipping imageHash] length] > 0 ) {
                 [referencedHashes addObject:[clipping imageHash]];
             }
@@ -745,7 +751,7 @@
 
 - (void)willDeleteClippingFromStore:(id)store AtIndex:(int)index {
 	// 图片没有可恢复的文本；文件是否删除由 sweep 根据两个 store 的引用决定
-	FlycutClipping *clipping = [(FlycutStore *)store clippingAtPosition:index];
+	PastePalClipping *clipping = [(PastePalStore *)store clippingAtPosition:index];
 	if ([clipping isImage]) {
 		return;
 	}
@@ -820,11 +826,16 @@
 
 -(bool)clearItemAtStackPosition
 {
-    if ([clippingStore jcListCount] == 0)
+    return [self clearItemAtIndex:stackPosition];
+}
+
+-(bool)clearItemAtIndex:(int)index
+{
+    if (index < 0 || index >= [clippingStore jcListCount])
         return NO;
 
 	inhibitAutosaveClippings = YES; // Avoid saving things that the user explicitly deletes.
-	[clippingStore clearItem:stackPosition];
+	[clippingStore clearItem:index];
 	inhibitAutosaveClippings = NO;
 	[self actionAfterListModification];
 	// 被删图片若不再被历史或收藏引用，立即删除文件
@@ -873,7 +884,7 @@
 	return [self isValidClippingNumber:number inStore:clippingStore];
 }
 
--(BOOL) isValidClippingNumber:(NSNumber *)number inStore:(FlycutStore*)store {
+-(BOOL) isValidClippingNumber:(NSNumber *)number inStore:(PastePalStore*)store {
     return ( ([number intValue] + 1) <= [store jcListCount] );
 }
 
@@ -881,7 +892,7 @@
 	return [self clippingStringWithCount:count inStore:clippingStore];
 }
 
--(NSString *) clippingStringWithCount:(int)count inStore:(FlycutStore*)store {
+-(NSString *) clippingStringWithCount:(int)count inStore:(PastePalStore*)store {
     if ( [self isValidClippingNumber:[NSNumber numberWithInt:count] inStore:store] ) {
         return [store clippingContentsAtPosition:count];
     } else { // It fails -- we shouldn't be passed this, but...
@@ -889,7 +900,7 @@
     }
 }
 
--(bool) loadEngineFrom:(NSDictionary*)loadDict key:(NSString*)listKey into:(FlycutStore*)store
+-(bool) loadEngineFrom:(NSDictionary*)loadDict key:(NSString*)listKey into:(PastePalStore*)store
 {
 	NSArray *savedJCList = [loadDict objectForKey:listKey];
 	if ( [savedJCList isKindOfClass:[NSArray class]] ) {
@@ -913,12 +924,12 @@
 				}
 				NSString *displayString = [aSavedClipping objectForKey:@"Contents"];
 				if ( [displayString length] == 0 ) {
-					displayString = [FlycutClipping imageDisplayStringForUTI:uti
+					displayString = [PastePalClipping imageDisplayStringForUTI:uti
 					                                              pixelWidth:[[aSavedClipping objectForKey:@"PixelWidth"] intValue]
 					                                             pixelHeight:[[aSavedClipping objectForKey:@"PixelHeight"] intValue]
 					                                                byteSize:[[aSavedClipping objectForKey:@"ByteSize"] longLongValue]];
 				}
-				FlycutClipping *clipping = [[FlycutClipping alloc] initWithImageHash:hash
+				PastePalClipping *clipping = [[PastePalClipping alloc] initWithImageHash:hash
 				                                                                file:file
 				                                                                 uti:uti
 				                                                          pixelWidth:[[aSavedClipping objectForKey:@"PixelWidth"] intValue]
@@ -996,16 +1007,16 @@
 	return NO;
 }
 
--(FlycutClipping*)clippingAtStackPosition
+-(PastePalClipping*)clippingAtStackPosition
 {
     return [clippingStore clippingAtPosition:stackPosition];
 }
 
-- (void)saveStore:(FlycutStore *)store toKey:(NSString *)key onDict:(NSMutableDictionary *)saveDict {
+- (void)saveStore:(PastePalStore *)store toKey:(NSString *)key onDict:(NSMutableDictionary *)saveDict {
     NSMutableArray *jcListArray = [NSMutableArray array];
     for ( int i = 0 ; i < [store jcListCount] ; i++ )
     {
-        FlycutClipping *clipping = [store clippingAtPosition:i];
+        PastePalClipping *clipping = [store clippingAtPosition:i];
         NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithObjectsAndKeys:
                                      [clipping contents], @"Contents",
                                      [clipping type], @"Type",

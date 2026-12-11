@@ -1,19 +1,17 @@
 //
-//  FlycutStore.h
-//  Flycut
+//  PastePalStore.h
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 
 
 #import <Foundation/Foundation.h>
-#import "FlycutClipping.h"
+#import "PastePalClipping.h"
 
-@protocol FlycutStoreDelegate <NSObject>
+@protocol PastePalStoreDelegate <NSObject>
 @optional
 - (void)beginUpdates; // allow multiple insert/delete of rows and sections to be animated simultaneously. Nestable
 
@@ -25,12 +23,12 @@
 - (void)moveClippingAtIndex:(int)index toIndex:(int)newIndex;
 @end
 
-@protocol FlycutStoreDeleteDelegate <NSObject>
+@protocol PastePalStoreDeleteDelegate <NSObject>
 @optional
 - (void)willDeleteClippingFromStore:(id)store AtIndex:(int)index;
 @end
 
-@interface FlycutStore : NSObject {
+@interface PastePalStore : NSObject {
 
     // Our various listener-related preferences
     int jcRememberNum;		// The max we will allow users to display; 20
@@ -73,24 +71,24 @@
 -(bool) modifiedSinceLastSaveStore;
 -(NSArray *) insertionJournal;
 -(NSArray *) deletionJournal;
--(FlycutClipping *) clippingAtPosition:(int)index;
+-(PastePalClipping *) clippingAtPosition:(int)index;
 -(NSString *) clippingContentsAtPosition:(int)index;
 -(NSString *) clippingDisplayStringAtPosition:(int)index;
 -(NSString *) clippingTypeAtPosition:(int)index;
 -(NSArray *) previousContents:(int)howMany;
 -(NSArray *) previousDisplayStrings:(int)howMany;
 -(NSArray *) previousDisplayStrings:(int)howMany containing:(NSString*)search;
-// 与 previousDisplayStrings 顺序一致，返回 FlycutClipping 以便菜单设置缩略图
+// 与 previousDisplayStrings 顺序一致，返回 PastePalClipping 以便菜单设置缩略图
 -(NSArray *) previousClippings:(int)howMany containing:(NSString*)search;
 -(NSArray *) previousIndexes:(int)howMany containing:(NSString*)search; // This method is in newest-first order.
--(int) indexOfClipping:(FlycutClipping*) clipping;
+-(int) indexOfClipping:(PastePalClipping*) clipping;
 -(int) indexOfClipping:(NSString *)clipping ofType:(NSString *)type fromAppLocalizedName:(NSString *)appLocalizedName fromAppBundleURL:(NSString *)bundleURL atTimestamp:(int) timestamp;
 -(bool) removeDuplicates;
 
 // Add a clipping
 -(bool) addClipping:(NSString *)clipping ofType:(NSString *)type fromAppLocalizedName:(NSString *)appLocalizedName fromAppBundleURL:(NSString *)bundleURL atTimestamp:(NSInteger) timestamp;
--(void) addClipping:(FlycutClipping*) clipping;
--(void) insertClipping:(FlycutClipping*) clipping atIndex:(int) index;
+-(void) addClipping:(PastePalClipping*) clipping;
+-(void) insertClipping:(PastePalClipping*) clipping atIndex:(int) index;
 
 // Delete a clipping
 -(void) clearItem:(int)index;
@@ -106,10 +104,10 @@
 -(void) clippingMoveFrom:(int)index To:(int)toIndex;
 
 /** optional delegate (not retained) */
-@property (nonatomic, nullable, assign) id<FlycutStoreDelegate> delegate;
+@property (nonatomic, nullable, assign) id<PastePalStoreDelegate> delegate;
 
 /** optional delegate (not retained) */
-@property (nonatomic, nullable, assign) id<FlycutStoreDeleteDelegate> deleteDelegate;
+@property (nonatomic, nullable, assign) id<PastePalStoreDeleteDelegate> deleteDelegate;
 
 // Delete all named clippings
 @end

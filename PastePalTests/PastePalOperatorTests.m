@@ -8,9 +8,9 @@
 #import <XCTest/XCTest.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
-#import "FlycutOperator.h"
-#import "FlycutEngine/PastePalImageStore.h"
-#import "FlycutEngine/FlycutClipping.h"
+#import "PastePalOperator.h"
+#import "PastePalEngine/PastePalImageStore.h"
+#import "PastePalEngine/PastePalClipping.h"
 
 // 测试会临时改写的偏好键，setUp 时快照、tearDown 时恢复
 static NSArray *PastePalTestDefaultKeys(void)
@@ -69,7 +69,7 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
 @interface PastePalOperatorTests : XCTestCase {
     NSString *tempDirectory;
     PastePalImageStore *imageStore;
-    FlycutOperator *operator;
+    PastePalOperator *operator;
     NSMutableDictionary *savedDefaults;
 }
 @end
@@ -103,7 +103,7 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
                       [NSString stringWithFormat:@"PastePalOperatorTests-%@", [[NSUUID UUID] UUIDString]]] retain];
     imageStore = [[PastePalImageStore alloc] initWithRootDirectory:tempDirectory];
 
-    operator = [[FlycutOperator alloc] init];
+    operator = [[PastePalOperator alloc] init];
     // 先注入临时图片目录，避免 initializeStores 创建真实的 Application Support 目录
     [operator setImageStore:imageStore];
     [operator awakeFromNibDisplaying:10 withDisplayLength:40 withSaveSelector:NULL forTarget:nil];
@@ -273,11 +273,11 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
 
     // 第二个实例从同一份 defaults 和图片目录恢复
     [[NSUserDefaults standardUserDefaults] setInteger:1 forKey:@"savePreference"];
-    FlycutOperator *restored = [[FlycutOperator alloc] init];
+    PastePalOperator *restored = [[PastePalOperator alloc] init];
     [restored setImageStore:imageStore];
     [restored awakeFromNibDisplaying:10 withDisplayLength:40 withSaveSelector:NULL forTarget:nil];
     XCTAssertEqual([restored jcListCount], 1);
-    FlycutClipping *loaded = [restored clippingAtStackPosition];
+    PastePalClipping *loaded = [restored clippingAtStackPosition];
     XCTAssertTrue([loaded isImage]);
     XCTAssertEqualObjects([loaded imageHash], hash);
     XCTAssertEqualObjects([loaded imageFile], file);
@@ -287,7 +287,7 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
 
     // 文件缺失时加载应跳过坏条目而不是崩溃
     [[NSFileManager defaultManager] removeItemAtPath:[imageStore pathForImageFile:file] error:NULL];
-    FlycutOperator *missing = [[FlycutOperator alloc] init];
+    PastePalOperator *missing = [[PastePalOperator alloc] init];
     [missing setImageStore:imageStore];
     [missing awakeFromNibDisplaying:10 withDisplayLength:40 withSaveSelector:NULL forTarget:nil];
     XCTAssertEqual([missing jcListCount], 0);

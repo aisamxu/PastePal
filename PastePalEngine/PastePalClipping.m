@@ -1,18 +1,16 @@
 //
-//  FlycutClipping.m
-//  Flycut
+//  PastePalClipping.m
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 
 
-#import "FlycutClipping.h"
+#import "PastePalClipping.h"
 
-@implementation FlycutClipping
+@implementation PastePalClipping
 
 -(id) init
 {
@@ -32,7 +30,7 @@
     clipDisplayString = [[[NSString alloc] init] retain];
     clipType = [[[NSString alloc] init] retain];
     // 文本条目：图片元数据保持空值
-    clipKind = FlycutClipKindText;
+    clipKind = PastePalClipKindText;
     imageHash = nil;
     imageFile = nil;
     imageUTI = nil;
@@ -63,7 +61,7 @@
 {
     self = [super init];
     if (self) {
-        clipKind = FlycutClipKindImage;
+        clipKind = PastePalClipKindImage;
         // contents 存非空显示字符串，菜单、搜索和旧读取路径无需特殊处理；
         // 粘贴前必须用 isImage 判断，绝不能把该字符串当文本写回剪贴板
         clipContents = [displayString copy];
@@ -217,7 +215,7 @@
     NSString *newDisplayString, *firstLineOfClipping, *trimmedString;
 	NSUInteger start, lineEnd, contentsEnd;
 	// 图片描述是固定格式的短字符串，不受文本显示长度偏好影响
-    if (clipKind == FlycutClipKindImage) {
+    if (clipKind == PastePalClipKindImage) {
         [clipDisplayString release];
         clipDisplayString = [clipContents copy];
         return;
@@ -247,7 +245,7 @@
     return description;
 }
 
--(FlycutClipping *) clipping
+-(PastePalClipping *) clipping
 {
     return self;
 }
@@ -302,10 +300,10 @@
 
 -(BOOL) isImage
 {
-    return clipKind == FlycutClipKindImage;
+    return clipKind == PastePalClipKindImage;
 }
 
--(FlycutClipKind) kind
+-(PastePalClipKind) kind
 {
     return clipKind;
 }
@@ -345,7 +343,7 @@
         return YES;
     if (!other || ![other isKindOfClass:[self class]])
         return NO;
-    FlycutClipping * otherClip = (FlycutClipping *)other;
+    PastePalClipping * otherClip = (PastePalClipping *)other;
     // 图片按内容哈希比较，避免相同尺寸/格式的不同图片因占位文本相同被误去重
     if ([self isImage] || [otherClip isImage]) {
         if (![self isImage] || ![otherClip isImage]) {
@@ -359,7 +357,7 @@
 
 -(NSUInteger) hash
 {
-    if (clipKind == FlycutClipKindImage) {
+    if (clipKind == PastePalClipKindImage) {
         return [imageHash hash];
     }
     return [clipContents hash];

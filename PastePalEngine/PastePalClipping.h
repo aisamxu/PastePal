@@ -1,23 +1,21 @@
 //
-//  FlycutClipping.h
-//  Flycut
+//  PastePalClipping.h
+//  PastePal
 //
-//  Flycut by Gennadiy Potapov and contributors. Based on Jumpcut by Steve Cook.
-//  Copyright 2011 General Arcade. All rights reserved.
+//  Copyright © 2026 PastePal contributors.
 //
-//  This code is open-source software subject to the MIT License; see the homepage
-//  at <https://github.com/TermiT/Flycut> for details.
+//  This code is open-source software subject to the MIT License; see LICENSE and NOTICE.
 //
 
 #import <Foundation/Foundation.h>
 
 // 剪贴条目类型：文本与图片共用同一条历史时间线
 typedef enum {
-    FlycutClipKindText = 0,
-    FlycutClipKindImage = 1
-} FlycutClipKind;
+    PastePalClipKindText = 0,
+    PastePalClipKindImage = 1
+} PastePalClipKind;
 
-@interface FlycutClipping : NSObject {
+@interface PastePalClipping : NSObject {
 // What must a clipping hold?
 // The text
     NSString * clipContents;
@@ -36,7 +34,7 @@ typedef enum {
 // The time
     NSInteger clipTimestamp;
 // 条目类型：文本或图片
-    FlycutClipKind clipKind;
+    PastePalClipKind clipKind;
 // 图片的 SHA-256（十六进制），用于去重
     NSString * imageHash;
 // 图片在 Images 目录下的文件名
@@ -82,7 +80,7 @@ typedef enum {
 -(void) setTimestamp:(NSInteger)newTimestamp;
 
 // Retrieve values
--(FlycutClipping *) clipping;
+-(PastePalClipping *) clipping;
 -(NSString *) contents;
 -(int) displayLength;
 -(NSString *) displayString;
@@ -94,7 +92,7 @@ typedef enum {
 
 // 图片元数据；文本条目这些值均为 nil/0
 -(BOOL) isImage;
--(FlycutClipKind) kind;
+-(PastePalClipKind) kind;
 -(NSString *) imageHash;
 -(NSString *) imageFile;
 -(NSString *) imageUTI;

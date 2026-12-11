@@ -1,6 +1,6 @@
 //
 //  AppDelegate.m
-//  FlycutHelper
+//  PastePalHelper
 //
 //  Created by Gennadii Potapov on 21/1/20.
 //

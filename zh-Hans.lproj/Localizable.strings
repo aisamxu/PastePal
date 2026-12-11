@@ -1,0 +1,93 @@
+/*
+ * Localizable.strings (Simplified Chinese)
+ * PastePal
+ *
+ * Copyright © 2026 PastePal contributors.
+ */
+
+/* 通用 */
+"common.ok" = "好";
+"common.cancel" = "取消";
+
+/* 浮窗 */
+"bezel.search.placeholder" = "搜索剪贴内容";
+"bezel.filter.all" = "全部";
+"bezel.filter.text" = "文本";
+"bezel.filter.images" = "图片";
+"bezel.filter.links" = "链接";
+"bezel.filter.favorites" = "★ 收藏";
+"bezel.preview.paste" = "粘贴";
+"bezel.preview.favorite" = "收藏";
+"bezel.preview.delete" = "删除";
+"bezel.preview.close" = "关闭预览";
+"bezel.preview.imageTitle" = "图片";
+"bezel.preview.dimensions" = "%d × %d 像素";
+"bezel.preview.source" = "来自 %@";
+"bezel.footer.count.zero" = "0 条";
+"bezel.footer.count.one" = "1 条";
+"bezel.footer.count" = "%ld 条";
+"bezel.empty.query.title" = "没有找到“%@”";
+"bezel.empty.query.subtitle" = "换个关键词试试，或清空搜索。";
+"bezel.empty.query.scope" = "搜索范围为正文、图片描述与来源应用名称。";
+"bezel.empty.history.title" = "还没有剪贴内容";
+"bezel.empty.history.subtitle" = "复制一些内容，它会出现在这里。";
+"bezel.empty.text.title" = "没有文本剪贴";
+"bezel.empty.images.title" = "没有图片剪贴";
+"bezel.empty.links.title" = "还没有链接";
+"bezel.empty.favorites.title" = "还没有收藏";
+"bezel.empty.filter.subtitle" = "试试其他筛选条件，或复制一些新内容。";
+"bezel.time.now" = "刚刚";
+"bezel.time.minutes" = "%ld 分钟前";
+"bezel.time.hours" = "%ld 小时前";
+"bezel.time.days" = "%ld 天前";
+"bezel.dateFormat" = "M月d日 EEEE HH:mm";
+
+/* 偏好设置 — 浮窗 */
+"prefs.tab.bezel" = "浮窗";
+"prefs.bezel.truncation" = "长文本截断：";
+"prefs.bezel.truncation.middle" = "中间";
+"prefs.bezel.truncation.tail" = "尾部";
+"prefs.bezel.density" = "行密度：";
+"prefs.bezel.density.comfortable" = "舒适";
+"prefs.bezel.density.compact" = "紧凑";
+"prefs.bezel.sourceIcon" = "显示来源应用图标";
+"prefs.bezel.autoScroll" = "选中项自动滚入视野";
+"prefs.bezel.scrollingNote" = "固定 10 行视口，连续滚动，不显示页码。";
+"prefs.bezel.searchHotkey" = "聚焦搜索：";
+"prefs.bezel.searchHint" = "按下该快捷键即可聚焦搜索框。默认：/";
+"prefs.bezel.reset" = "恢复默认设置";
+
+/* 偏好设置 — 外观 */
+"prefs.appearance.transparency" = "浮窗透明度";
+"prefs.appearance.lighter" = "更浅";
+"prefs.appearance.darker" = "更深";
+"prefs.appearance.menuBarIcon" = "菜单栏图标";
+"prefs.appearance.scissors" = "剪刀";
+"prefs.appearance.askUser" = "询问用户";
+"prefs.appearance.appSandbox" = "应用沙盒";
+
+/* 偏好设置 — 通用 */
+"prefs.imageHistory.label" = "图片历史上限：";
+"prefs.imageHistory.tooltip" = "图片历史占用的磁盘空间上限。收藏的图片不会被自动移除。";
+"prefs.saveLocation.message" = "请选择目录。";
+"prefs.language.label" = "语言：";
+"prefs.language.system" = "跟随系统";
+"prefs.language.zhHans" = "简体中文";
+"prefs.language.english" = "English";
+
+/* 警告与提示 */
+"alert.accessibility.message" = "为了使应用正常工作，请在“辅助功能”应用列表中勾选 PastePal。";
+"alert.clear.title" = "清除剪贴历史";
+"alert.clear.message" = "确定要清除所有最近的剪贴内容吗？";
+"alert.clear.clear" = "清除";
+"alert.resize.title" = "调整历史条数";
+"alert.resize.message" = "将历史条数调到低于当前数量会丢失部分剪贴内容。";
+"alert.resize.resize" = "调整";
+"alert.resize.dontWarn" = "不再提示";
+"language.restart.title" = "重启 PastePal";
+"language.restart.message" = "语言切换需要重启 PastePal 才能生效。";
+"language.restart.restart" = "立即重启";
+"language.restart.later" = "稍后";
+
+/* 快捷键组合文本（SGHotKeysLib） */
+"(None)" = "（无）";

@@ -1,0 +1,6 @@
+/*
+ * InfoPlist.strings (English)
+ * PastePal
+ */
+
+"NSAppleEventsUsageDescription" = "PastePal needs this permission to paste clippings into other applications and to add itself to Login Items.";

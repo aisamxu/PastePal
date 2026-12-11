@@ -55,6 +55,11 @@ Classes:
 	// Modification to original UKPrefsPanel suggested by OpenSword Pixen's code
 -(void)			resizeToFit: (NSBox *)box;
 
+// 运行时新增标签页后重建工具栏（AppController 注入「浮窗」页时使用）
+-(void)			reloadTabs;
+// 偏好窗口只有一个实例，供 AppController 在 awake 顺序不确定时找到它
++(UKPrefsPanel *)	sharedPanel;
+
 // You don't have to care about these:
 -(void)	mapTabsToToolbar;
 -(IBAction)	changePanes: (id)sender;
