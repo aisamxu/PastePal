@@ -267,7 +267,9 @@ store indices. `PastePalClipping+Bezel` supplies the single-line display string,
 link detection, query matching, and highlight ranges; it does not change the
 existing menu `displayString`.
 
-Navigation clamps at the ends unless `wraparoundBezel` is enabled. Page Up/Down
+Navigation clamps at the ends unless `wraparoundBezel` is enabled. Up/Down move
+one filtered item at a time in both the list and the image grid, so the grid
+walks images in reading order across both columns. Page Up/Down
 move by one viewport. Left and Right switch to the previous/next filter and
 clamp at All and ★ Favorites. Command-1 through Command-9 and Command-0 map the
 visible row to a store index, so filters and search never paste the wrong item.

@@ -265,6 +265,15 @@
     return YES;
 }
 
+- (BOOL)moveSelectionVerticallyByDirection:(NSInteger)direction wrap:(BOOL)wrap
+{
+    if (direction == 0) {
+        return NO;
+    }
+    // 图片网格同样是筛选结果的线性索引，逐项移动才能遍历左右两列
+    return [self moveSelectionBy:(direction > 0 ? 1 : -1) wrap:wrap];
+}
+
 - (BOOL)pageSelectionBy:(NSInteger)rows wrap:(BOOL)wrap
 {
     // 翻页不做循环，避免多次 PageUp/PageDown 后位置难以预期

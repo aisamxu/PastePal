@@ -91,7 +91,9 @@ PastePal records clipboard images alongside text in the same history timeline.
 - Image entries are standard-height rows with a thumbnail on the left; the
   right side shows the pixel dimensions on the first line and the format and
   byte size on the second. The Images filter uses a two-column grid that shows
-  only the images, without timestamps or other metadata.
+  only the images, without timestamps or other metadata. In the grid, Up and
+  Down move through all images one at a time in reading order (left to right,
+  then the next row).
 - Press Space to open the side preview with the full image, dimensions,
   format, byte size, source application, and timestamp.
 - Copying the same image again moves the existing entry to the top instead of

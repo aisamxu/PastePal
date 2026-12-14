@@ -70,7 +70,7 @@ static NSLocale *PastePalDisplayLocale(void)
 -(BOOL)selectBezelClippingWithIdentity:(NSString *)identity;
 -(BOOL)restoreBezelSelectionForFilter:(PastePalBezelFilter)filter;
 -(void)switchBezelFilterBy:(NSInteger)delta;
--(void)moveSelectionByItems:(NSInteger)delta wrap:(BOOL)wrap;
+-(void)moveSelectionVerticallyByDirection:(NSInteger)direction wrap:(BOOL)wrap;
 -(void)moveSelectionByPages:(NSInteger)pages;
 -(void)pasteSelectedClipping;
 -(void)pasteVisibleSlot:(NSInteger)slot;
@@ -1406,8 +1406,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     NSUInteger modifiers = [theEvent modifierFlags];
     NSString *characters = [theEvent charactersIgnoringModifiers];
     unichar pressed = ([characters length] > 0) ? [characters characterAtIndex:0] : 0;
-    // 图片网格两列并排，上下键按网格行跳两步
-    NSInteger verticalStep = [bezel isShowingImageGrid] ? 2 : 1;
+    // 上下键逐项移动；图片网格与列表一致，按索引顺序遍历全部条目
     // 「循环浮窗」偏好：上下键在首尾循环；翻页仍按页夹取，避免位置难以预期
     BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
 
@@ -1436,11 +1435,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             break;
         case NSUpArrowFunctionKey:
         case 0x6B: // k
-            [self moveSelectionByItems:-verticalStep wrap:wrapsAround];
+            [self moveSelectionVerticallyByDirection:-1 wrap:wrapsAround];
             break;
         case NSDownArrowFunctionKey:
         case 0x6A: // j
-            [self moveSelectionByItems:verticalStep wrap:wrapsAround];
+            [self moveSelectionVerticallyByDirection:1 wrap:wrapsAround];
             break;
         case NSLeftArrowFunctionKey:
             // 左右键切换筛选：全部 → 文本 → 图片 → 链接 → 收藏
@@ -1519,9 +1518,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [bezel focusSearchField];
 }
 
-- (void)moveSelectionByItems:(NSInteger)delta wrap:(BOOL)wrap
+- (void)moveSelectionVerticallyByDirection:(NSInteger)direction wrap:(BOOL)wrap
 {
-    if ( [bezelModel moveSelectionBy:delta wrap:wrap] ) {
+    if ( [bezelModel moveSelectionVerticallyByDirection:direction wrap:wrap] ) {
         [self syncStackPositionWithSelection];
         [bezel setSelectedIndex:[bezelModel selectedIndex]];
         [self refreshPreviewAfterSelection];
@@ -1639,9 +1638,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)bezelSearchMoveBy:(NSInteger)delta
 {
-    NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
     BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
-    [self moveSelectionByItems:(delta > 0 ? step : -step) wrap:wrapsAround];
+    [self moveSelectionVerticallyByDirection:(delta > 0 ? 1 : -1) wrap:wrapsAround];
 }
 
 - (void)bezelSearchPageBy:(NSInteger)pages
@@ -2049,9 +2047,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		}
 		[self showBezel];
 	} else {
-        NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
         BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
-        [self moveSelectionByItems:step wrap:wrapsAround];
+        [self moveSelectionVerticallyByDirection:1 wrap:wrapsAround];
 	}
 }
 

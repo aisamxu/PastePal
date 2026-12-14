@@ -156,6 +156,73 @@
     XCTAssertEqual([model selectedIndex], 4);
 }
 
+- (void)testImageGridVerticalNavigationMovesItemByItem
+{
+    NSMutableArray *images = [NSMutableArray array];
+    for (NSInteger i = 0; i < 6; i++) {
+        [images addObject:[self imageClipping:[NSString stringWithFormat:@"Image %ld", (long)i]]];
+    }
+    PastePalBezelModel *model = [[[PastePalBezelModel alloc] initWithClippings:images] autorelease];
+    [model setFilter:PastePalBezelFilterImages];
+    XCTAssertEqual([model count], 6);
+    XCTAssertEqual([model selectedIndex], 0);
+
+    // 两列网格按索引顺序逐项向下：0→1→2→3→4→5，可到达右列
+    for (NSInteger expected = 1; expected < 6; expected++) {
+        XCTAssertTrue([model moveSelectionVerticallyByDirection:1 wrap:NO]);
+        XCTAssertEqual([model selectedIndex], expected);
+    }
+    XCTAssertFalse([model moveSelectionVerticallyByDirection:1 wrap:NO]);
+    XCTAssertEqual([model selectedIndex], 5);
+
+    for (NSInteger expected = 4; expected >= 0; expected--) {
+        XCTAssertTrue([model moveSelectionVerticallyByDirection:-1 wrap:NO]);
+        XCTAssertEqual([model selectedIndex], expected);
+    }
+    XCTAssertFalse([model moveSelectionVerticallyByDirection:-1 wrap:NO]);
+
+    // 循环模式首尾相连
+    XCTAssertTrue([model moveSelectionVerticallyByDirection:-1 wrap:YES]);
+    XCTAssertEqual([model selectedIndex], 5);
+    XCTAssertTrue([model moveSelectionVerticallyByDirection:1 wrap:YES]);
+    XCTAssertEqual([model selectedIndex], 0);
+
+    // 0 方向不产生移动
+    XCTAssertFalse([model moveSelectionVerticallyByDirection:0 wrap:YES]);
+    XCTAssertEqual([model selectedIndex], 0);
+}
+
+- (void)testVerticalNavigationFollowsFilteredOrder
+{
+    NSArray *sample = [self sampleClippings];
+    PastePalBezelModel *model = [[[PastePalBezelModel alloc] initWithClippings:sample] autorelease];
+
+    // All 筛选下逐项移动，经过图片条目
+    XCTAssertTrue([model moveSelectionVerticallyByDirection:1 wrap:NO]);
+    XCTAssertEqual([model selectedIndex], 1);
+    XCTAssertTrue([model moveSelectionVerticallyByDirection:1 wrap:NO]);
+    XCTAssertEqual([model selectedIndex], 2);
+    XCTAssertTrue([[model selectedClipping] isImage]);
+    XCTAssertTrue([model moveSelectionVerticallyByDirection:-1 wrap:NO]);
+    XCTAssertEqual([model selectedIndex], 1);
+
+    // Images 筛选下只有一张图，无法继续移动
+    [model setFilter:PastePalBezelFilterImages];
+    XCTAssertEqual([model count], 1);
+    XCTAssertEqual([model selectedIndex], 0);
+    XCTAssertFalse([model moveSelectionVerticallyByDirection:1 wrap:NO]);
+    XCTAssertFalse([model moveSelectionVerticallyByDirection:-1 wrap:NO]);
+
+    // 搜索过滤后也按筛选结果的索引逐项移动
+    [model setFilter:PastePalBezelFilterAll];
+    [model setQuery:@"hello"];
+    XCTAssertEqual([model count], 2);
+    XCTAssertTrue([model moveSelectionVerticallyByDirection:1 wrap:NO]);
+    XCTAssertEqual([model selectedIndex], 1);
+    XCTAssertTrue([model moveSelectionVerticallyByDirection:-1 wrap:NO]);
+    XCTAssertEqual([model selectedIndex], 0);
+}
+
 - (void)testVisibleSlotMapsToStoreIndex
 {
     PastePalBezelModel *model = [[[PastePalBezelModel alloc] initWithClippings:[self sampleClippings]] autorelease];
