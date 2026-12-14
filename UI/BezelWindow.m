@@ -307,6 +307,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)finishPreviewFrameAnimation:(NSAnimation *)animation;
 - (void)updateScrollIndicator;
 - (void)revealScrollIndicator;
+- (void)deduplicateDocumentSublayers;
 - (void)fadeOutScrollIndicator;
 - (void)hideScrollIndicatorImmediately;
 - (void)clipViewBoundsChanged:(NSNotification *)notification;
@@ -2496,6 +2497,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [emptyView setHidden:NO];
         [documentView setFrame:NSMakeRect(0.0, 0.0, [self mainWidth], 0.0)];
         [self updateScrollIndicator];
+        [self deduplicateDocumentSublayers];
         return;
     }
 
@@ -2549,6 +2551,38 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
     [documentView setFrame:NSMakeRect(0.0, 0.0, mainWidth, documentHeight)];
     [self updateScrollIndicator];
+    [self deduplicateDocumentSublayers];
+}
+
+// AppKit（macOS 15 等版本）在行视图从隐藏切换回可见时，可能把同一个
+// NSViewBackingLayer 重复插入 documentView 的 sublayers 数组。同一图层被
+// Core Animation 合成多次后，文字 alpha 与选中背景 alpha 会逐层叠加：部分
+// 行文字变纯黑或发白、选中行显示成早期的高饱和亮蓝。行池复用与筛选/搜索
+// 结果变化都会触发 setHidden 切换，因此每次重建后按原顺序清理重复直接子层；
+// 没有重复时不做任何提交，避免无谓的图层树改动。
+- (void)deduplicateDocumentSublayers
+{
+    CALayer *hostLayer = [documentView layer];
+    NSArray *sublayers = [hostLayer sublayers];
+    if ([sublayers count] < 2) {
+        return;
+    }
+
+    NSMutableArray *uniqueLayers = [NSMutableArray arrayWithCapacity:[sublayers count]];
+    for (CALayer *sublayer in sublayers) {
+        // 用指针身份比较：CALayer 的 isEqual: 语义并不保证表示同一对象
+        if ([uniqueLayers indexOfObjectIdenticalTo:sublayer] == NSNotFound) {
+            [uniqueLayers addObject:sublayer];
+        }
+    }
+    if ([uniqueLayers count] == [sublayers count]) {
+        return;
+    }
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [hostLayer setSublayers:uniqueLayers];
+    [CATransaction commit];
 }
 
 - (NSRect)frameForIndex:(NSInteger)index
