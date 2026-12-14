@@ -9,6 +9,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import "PastePalBezelModel.h"
+#import "PastePalImageStore.h"
 
 @class PastePalClipping;
 @class BezelRowView;
@@ -17,6 +18,7 @@
 @class BezelEmptyView;
 @class BezelScrollIndicatorView;
 @class BezelRootView;
+@class BezelImageRequestContext;
 
 @protocol BezelWindowDelegate <NSWindowDelegate>
 
@@ -44,8 +46,14 @@
 -(void)bezelPreviewDidRequestDelete;
 -(void)bezelPreviewDidRequestClose;
 
--(NSImage *)bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
--(NSImage *)bezelPreviewImageForClipping:(PastePalClipping *)clipping;
+// 纯缓存查询：不访问磁盘/不触发解码
+-(NSImage *)bezelCachedImageForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
+// 异步请求缩略图/预览图：completion 在主线程回调，返回可取消句柄
+-(PastePalImageRequest *)bezelRequestImageForClipping:(PastePalClipping *)clipping
+                                          maxPixelSize:(NSInteger)maxPixelSize
+                                             priority:(PastePalImageRequestPriority)priority
+                                           completion:(PastePalImageCompletionBlock)completion;
+-(void)bezelCancelImageRequest:(PastePalImageRequest *)request;
 
 @end
 
@@ -88,6 +96,12 @@
     BOOL previewClosing;
     // 预览开合的窗口尺寸动画；窗口持有，delegate 为 assign
     NSAnimation *frameAnimation;
+    // 当前预览内容与异步图片请求状态：切换/关闭预览时取消旧请求并递增 generation
+    PastePalClipping *previewClipping;
+    NSImage *previewImage;
+    PastePalImageRequest *previewImageRequest;
+    BezelImageRequestContext *previewImageRequestContext;
+    NSUInteger previewGeneration;
     BOOL suppressSearchNotifications;
     BOOL didLayoutOnce;
     BOOL applyingAppearance;

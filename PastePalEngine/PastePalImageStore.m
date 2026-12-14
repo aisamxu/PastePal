@@ -5,19 +5,196 @@
 
 #import "PastePalImageStore.h"
 #import "PastePalClipping.h"
+#import <Block.h>
 #import <ImageIO/ImageIO.h>
 #import <CommonCrypto/CommonDigest.h>
 
-@interface PastePalImageStore (Private)
--(BOOL) ensureRootDirectory:(NSError **)error;
--(NSData *) encodedDataForCGImage:(CGImageRef)image uti:(NSString *)uti;
-@end
+// 缓存桶：菜单 32px、列表行 120px、网格 600px、预览 1000px 各自独立，互不淘汰
+enum {
+    PastePalImageCacheBucketMenu = 0,
+    PastePalImageCacheBucketRow = 1,
+    PastePalImageCacheBucketGrid = 2,
+    PastePalImageCacheBucketPreview = 3
+};
+
+static NSInteger PastePalImageCacheBucketForPixelSize(NSInteger maxPixelSize)
+{
+    if (maxPixelSize <= 48) {
+        return PastePalImageCacheBucketMenu;
+    }
+    if (maxPixelSize <= 192) {
+        return PastePalImageCacheBucketRow;
+    }
+    if (maxPixelSize <= 800) {
+        return PastePalImageCacheBucketGrid;
+    }
+    return PastePalImageCacheBucketPreview;
+}
+
+static NSCache *PastePalCreateImageCache(NSUInteger countLimit, NSUInteger costLimit)
+{
+    NSCache *cache = [[NSCache alloc] init];
+    [cache setCountLimit:countLimit];
+    [cache setTotalCostLimit:costLimit];
+    return cache;
+}
+
+// 后台解码：只接收路径与边长，返回 +1 所有权的 CGImageRef
+static CGImageRef PastePalImageStoreDecodeThumbnail(NSString *path, NSInteger maxPixelSize)
+{
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+    if (!source) {
+        return NULL;
+    }
+    // 用 ImageIO 直接生成缩略图，避免把几十 MB 的原图完整解码进内存
+    NSDictionary *options = [NSDictionary dictionaryWithObjectsAndKeys:
+                             [NSNumber numberWithInteger:maxPixelSize], (NSString *)kCGImageSourceThumbnailMaxPixelSize,
+                             [NSNumber numberWithBool:YES], (NSString *)kCGImageSourceCreateThumbnailFromImageAlways,
+                             [NSNumber numberWithBool:YES], (NSString *)kCGImageSourceCreateThumbnailWithTransform,
+                             [NSNumber numberWithBool:YES], (NSString *)kCGImageSourceShouldCacheImmediately,
+                             nil];
+    CGImageRef cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    return cgImage;
+}
 
 static NSError *PastePalImageStoreError(NSString *message)
 {
     NSDictionary *info = [NSDictionary dictionaryWithObject:message forKey:NSLocalizedDescriptionKey];
     return [NSError errorWithDomain:@"io.github.aisamxu.PastePal.ImageStore" code:1 userInfo:info];
 }
+
+// 一次在途解码任务：同 cacheKey 的并发请求共享一个后台解码
+@interface PastePalImageTask : NSObject {
+@public
+    NSString *cacheKey;
+    NSString *path;
+    NSInteger maxPixelSize;
+    NSInteger bucketIndex;
+    PastePalImageRequestPriority priority;
+    NSMutableArray *waiters;
+    PastePalImageDecoderBlock decoderBlock;
+    BOOL cancelled;
+}
+- (BOOL)isCancelled;
+- (void)markCancelled;
+@end
+
+@implementation PastePalImageTask
+
+- (id)init
+{
+    self = [super init];
+    if (self) {
+        bucketIndex = PastePalImageCacheBucketMenu;
+    }
+    return self;
+}
+
+- (BOOL)isCancelled
+{
+    @synchronized(self) {
+        return cancelled;
+    }
+}
+
+- (void)markCancelled
+{
+    @synchronized(self) {
+        cancelled = YES;
+    }
+}
+
+- (void)dealloc
+{
+    [cacheKey release];
+    [path release];
+    [waiters release];
+    if (decoderBlock != NULL) {
+        Block_release(decoderBlock);
+    }
+    [super dealloc];
+}
+
+@end
+
+// 单个调用方的等待项：持有取消句柄与复制到堆上的 completion block
+@interface PastePalImageWaiter : NSObject {
+@public
+    PastePalImageRequest *request;
+    PastePalImageCompletionBlock completion;
+}
+- (id)initWithRequest:(PastePalImageRequest *)aRequest
+           completion:(PastePalImageCompletionBlock)aCompletion;
+@end
+
+@implementation PastePalImageWaiter
+
+- (id)initWithRequest:(PastePalImageRequest *)aRequest
+           completion:(PastePalImageCompletionBlock)aCompletion
+{
+    self = [super init];
+    if (self) {
+        request = [aRequest retain];
+        completion = (aCompletion != NULL ? (PastePalImageCompletionBlock)Block_copy(aCompletion) : NULL);
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [request release];
+    if (completion != NULL) {
+        Block_release(completion);
+    }
+    [super dealloc];
+}
+
+@end
+
+@interface PastePalImageStore (Private)
+-(BOOL) ensureRootDirectory:(NSError **)error;
+-(NSData *) encodedDataForCGImage:(CGImageRef)image uti:(NSString *)uti;
+-(NSCache *) cacheForBucketIndex:(NSInteger)bucketIndex;
+-(NSString *) cacheKeyForImageHash:(NSString *)hash maxPixelSize:(NSInteger)maxPixelSize;
+-(NSInteger) normalizedPixelSize:(NSInteger)maxPixelSize;
+-(void) scheduleDecodeTask:(PastePalImageTask *)task;
+-(void) completeDecodeTask:(PastePalImageTask *)task cgImage:(CGImageRef)cgImage;
+-(void) cancelRequest:(PastePalImageRequest *)request;
+-(void) cancelAllPendingImageRequests;
+@end
+
+@implementation PastePalImageRequest
+
+- (void)cancel
+{
+    // 所有状态变更都在主线程串行；已取消/已完成重复调用安全
+    if (cancelled || finished) {
+        return;
+    }
+    [self retain];
+    cancelled = YES;
+    finished = YES;
+    PastePalImageStore *ownerStore = store;
+    store = nil;
+    if (ownerStore != nil) {
+        [ownerStore cancelRequest:self];
+    }
+    [self release];
+}
+
+- (BOOL)isCancelled
+{
+    return cancelled;
+}
+
+- (void)dealloc
+{
+    [cacheKey release];
+    [super dealloc];
+}
+
+@end
 
 @implementation PastePalImageStore
 
@@ -34,14 +211,20 @@ static NSError *PastePalImageStoreError(NSString *message)
     self = [super init];
     if (self) {
         rootDirectory = [directory copy];
-        imageCache = [[NSCache alloc] init];
-        imageCache.countLimit = 100;
-        // 按像素占用限制总内存，避免大量高清缩略图长时间驻留
-        imageCache.totalCostLimit = 64 * 1024 * 1024;
+        // 分桶缓存分别按条目数与解码像素字节计费，限制各用途内存上限
+        menuImageCache = PastePalCreateImageCache(120, 4 * 1024 * 1024);
+        rowImageCache = PastePalCreateImageCache(200, 12 * 1024 * 1024);
+        gridImageCache = PastePalCreateImageCache(80, 32 * 1024 * 1024);
+        previewImageCache = PastePalCreateImageCache(12, 48 * 1024 * 1024);
         representationCache = [[NSCache alloc] init];
         // 只缓存最近一次粘贴的编码结果，避免多张大图同时占用大量内存
         representationCache.countLimit = 1;
         ioQueue = dispatch_queue_create("io.github.aisamxu.PastePal.ImageStore", DISPATCH_QUEUE_SERIAL);
+        pendingImageTasks = [[NSMutableDictionary alloc] init];
+        // 高低优先级各一条串行队列：总并发最多 2，预览大图不会排在网格缩略图后面
+        decodeQueueHigh = dispatch_queue_create("io.github.aisamxu.PastePal.ImageStore.decode.high", DISPATCH_QUEUE_SERIAL);
+        decodeQueueLow = dispatch_queue_create("io.github.aisamxu.PastePal.ImageStore.decode.low", DISPATCH_QUEUE_SERIAL);
+        decoderBlock = NULL;
         [self ensureRootDirectory:NULL];
     }
     return self;
@@ -49,8 +232,19 @@ static NSError *PastePalImageStoreError(NSString *message)
 
 -(void) dealloc
 {
+    // 取消所有在途请求并失效 token，避免释放期间仍有回调访问调用方
+    [self cancelAllPendingImageRequests];
+    [pendingImageTasks release];
+    if (decoderBlock != NULL) {
+        Block_release(decoderBlock);
+    }
+    dispatch_release(decodeQueueHigh);
+    dispatch_release(decodeQueueLow);
     [rootDirectory release];
-    [imageCache release];
+    [menuImageCache release];
+    [rowImageCache release];
+    [gridImageCache release];
+    [previewImageCache release];
     [representationCache release];
     dispatch_release(ioQueue);
     [super dealloc];
@@ -195,16 +389,58 @@ static NSError *PastePalImageStoreError(NSString *message)
     return [NSData dataWithContentsOfFile:path];
 }
 
+#pragma mark - 缓存查询
+
+-(NSCache *) cacheForBucketIndex:(NSInteger)bucketIndex
+{
+    switch (bucketIndex) {
+        case PastePalImageCacheBucketMenu:
+            return menuImageCache;
+        case PastePalImageCacheBucketRow:
+            return rowImageCache;
+        case PastePalImageCacheBucketGrid:
+            return gridImageCache;
+        case PastePalImageCacheBucketPreview:
+            return previewImageCache;
+        default:
+            return gridImageCache;
+    }
+}
+
+-(NSInteger) normalizedPixelSize:(NSInteger)maxPixelSize
+{
+    return (maxPixelSize <= 0 ? 1024 : maxPixelSize);
+}
+
+-(NSString *) cacheKeyForImageHash:(NSString *)hash maxPixelSize:(NSInteger)maxPixelSize
+{
+    return [NSString stringWithFormat:@"%@:%ld", hash, (long)maxPixelSize];
+}
+
+-(NSImage *) cachedImageForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
+{
+    // 纯内存查询：不检查文件存在、不触发任何 IO 或解码
+    if (![clipping isImage] || [[clipping imageHash] length] == 0) {
+        return nil;
+    }
+    NSInteger size = [self normalizedPixelSize:maxPixelSize];
+    NSString *cacheKey = [self cacheKeyForImageHash:[clipping imageHash] maxPixelSize:size];
+    NSCache *cache = [self cacheForBucketIndex:PastePalImageCacheBucketForPixelSize(size)];
+    return [cache objectForKey:cacheKey];
+}
+
+#pragma mark - 同步生成（保留兼容旧路径与测试）
+
 -(NSImage *) imageForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
 {
     if (![clipping isImage] || [[clipping imageHash] length] == 0) {
         return nil;
     }
-    if (maxPixelSize <= 0) {
-        maxPixelSize = 1024;
-    }
-    NSString *cacheKey = [NSString stringWithFormat:@"%@:%ld", [clipping imageHash], (long)maxPixelSize];
-    NSImage *cached = [imageCache objectForKey:cacheKey];
+    NSInteger size = [self normalizedPixelSize:maxPixelSize];
+    NSString *cacheKey = [self cacheKeyForImageHash:[clipping imageHash] maxPixelSize:size];
+    NSInteger bucketIndex = PastePalImageCacheBucketForPixelSize(size);
+    NSCache *cache = [self cacheForBucketIndex:bucketIndex];
+    NSImage *cached = [cache objectForKey:cacheKey];
     if (cached) {
         return cached;
     }
@@ -214,19 +450,7 @@ static NSError *PastePalImageStoreError(NSString *message)
         return nil;
     }
 
-    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
-    if (!source) {
-        return nil;
-    }
-    // 用 ImageIO 直接生成缩略图，避免把几十 MB 的原图完整解码进内存
-    NSDictionary *options = [NSDictionary dictionaryWithObjectsAndKeys:
-                             [NSNumber numberWithInteger:maxPixelSize], (NSString *)kCGImageSourceThumbnailMaxPixelSize,
-                             [NSNumber numberWithBool:YES], (NSString *)kCGImageSourceCreateThumbnailFromImageAlways,
-                             [NSNumber numberWithBool:YES], (NSString *)kCGImageSourceCreateThumbnailWithTransform,
-                             [NSNumber numberWithBool:YES], (NSString *)kCGImageSourceShouldCacheImmediately,
-                             nil];
-    CGImageRef cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
-    CFRelease(source);
+    CGImageRef cgImage = PastePalImageStoreDecodeThumbnail(path, size);
     if (!cgImage) {
         return nil;
     }
@@ -235,7 +459,7 @@ static NSError *PastePalImageStoreError(NSString *message)
     // 以解码后的像素字节数计费，NSCache 才能在超出 totalCostLimit 时驱逐
     NSUInteger cost = (NSUInteger)(CGImageGetHeight(cgImage) * CGImageGetBytesPerRow(cgImage));
     CGImageRelease(cgImage);
-    [imageCache setObject:image forKey:cacheKey cost:cost];
+    [cache setObject:image forKey:cacheKey cost:cost];
     return [image autorelease];
 }
 
@@ -243,6 +467,219 @@ static NSError *PastePalImageStoreError(NSString *message)
 {
     return [self imageForClipping:clipping maxPixelSize:maxPixelSize];
 }
+
+#pragma mark - 异步请求
+
+-(void) setImageDecoderBlock:(PastePalImageDecoderBlock)block
+{
+    PastePalImageDecoderBlock copied = (block != NULL ? (PastePalImageDecoderBlock)Block_copy(block) : NULL);
+    if (decoderBlock != NULL) {
+        Block_release(decoderBlock);
+    }
+    decoderBlock = copied;
+}
+
+-(PastePalImageRequest *) requestImageForClipping:(PastePalClipping *)clipping
+                                     maxPixelSize:(NSInteger)maxPixelSize
+                                        priority:(PastePalImageRequestPriority)priority
+                                      completion:(PastePalImageCompletionBlock)completion
+{
+    if (completion == NULL) {
+        return nil;
+    }
+    // 非法条目没有可请求的图片：直接返回已完成的句柄并回调 nil
+    if (![clipping isImage] || [[clipping imageHash] length] == 0) {
+        PastePalImageRequest *request = [[[PastePalImageRequest alloc] init] autorelease];
+        request->finished = YES;
+        completion(nil);
+        return request;
+    }
+    NSInteger size = [self normalizedPixelSize:maxPixelSize];
+    NSString *cacheKey = [self cacheKeyForImageHash:[clipping imageHash] maxPixelSize:size];
+
+    NSImage *cached = [self cachedImageForClipping:clipping maxPixelSize:size];
+    PastePalImageRequest *request = [[[PastePalImageRequest alloc] init] autorelease];
+    request->cacheKey = [cacheKey copy];
+    if (cached != nil) {
+        request->finished = YES;
+        completion(cached);
+        return request;
+    }
+
+    NSString *path = [self pathForImageFile:[clipping imageFile]];
+    if (path == nil) {
+        request->finished = YES;
+        completion(nil);
+        return request;
+    }
+
+    request->store = self;
+    PastePalImageTask *task = [pendingImageTasks objectForKey:cacheKey];
+    if (task == nil) {
+        task = [[PastePalImageTask alloc] init];
+        task->cacheKey = [cacheKey copy];
+        task->path = [path copy];
+        task->maxPixelSize = size;
+        task->bucketIndex = PastePalImageCacheBucketForPixelSize(size);
+        task->priority = priority;
+        task->waiters = [[NSMutableArray alloc] init];
+        task->decoderBlock = (decoderBlock != NULL ? (PastePalImageDecoderBlock)Block_copy(decoderBlock) : NULL);
+        [pendingImageTasks setObject:task forKey:cacheKey];
+        PastePalImageWaiter *waiter = [[PastePalImageWaiter alloc] initWithRequest:request completion:completion];
+        [task->waiters addObject:waiter];
+        [waiter release];
+        [self scheduleDecodeTask:task];
+        [task release];
+    } else {
+        // 同 key 的并发请求合并到同一个解码任务，完成后统一分发
+        PastePalImageWaiter *waiter = [[PastePalImageWaiter alloc] initWithRequest:request completion:completion];
+        [task->waiters addObject:waiter];
+        [waiter release];
+        if (priority > task->priority) {
+            task->priority = priority;
+        }
+    }
+    return request;
+}
+
+-(void) scheduleDecodeTask:(PastePalImageTask *)task
+{
+    dispatch_queue_t queue = (task->priority == PastePalImageRequestPriorityHigh ? decodeQueueHigh : decodeQueueLow);
+    // block 捕获 self 与 task 会在 GCD 复制 block 时自动 retain，后台任务与主线程投递期间都安全
+    dispatch_async(queue, ^{
+        @autoreleasepool {
+            if ([task isCancelled]) {
+                return;
+            }
+            if (task->path == nil || ![[NSFileManager defaultManager] fileExistsAtPath:task->path]) {
+                if ([task isCancelled]) {
+                    return;
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self completeDecodeTask:task cgImage:NULL];
+                });
+                return;
+            }
+            CGImageRef cgImage = NULL;
+            if (task->decoderBlock != NULL) {
+                cgImage = task->decoderBlock(task->path, task->maxPixelSize);
+            } else {
+                cgImage = PastePalImageStoreDecodeThumbnail(task->path, task->maxPixelSize);
+            }
+            if ([task isCancelled]) {
+                if (cgImage != NULL) {
+                    CGImageRelease(cgImage);
+                }
+                return;
+            }
+            // CGImageRef 所有权随结果转移到主线程 block，由 completeDecodeTask 释放
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self completeDecodeTask:task cgImage:cgImage];
+            });
+        }
+    });
+}
+
+-(void) completeDecodeTask:(PastePalImageTask *)task cgImage:(CGImageRef)cgImage
+{
+    // 主线程串行：先确认任务仍是在途任务且未被取消，再写缓存和回调
+    PastePalImageTask *pending = [pendingImageTasks objectForKey:task->cacheKey];
+    BOOL valid = (pending == task);
+    if (valid && [task isCancelled]) {
+        [pendingImageTasks removeObjectForKey:task->cacheKey];
+        valid = NO;
+    }
+    NSImage *image = nil;
+    if (valid) {
+        [pendingImageTasks removeObjectForKey:task->cacheKey];
+        if (cgImage != NULL) {
+            size_t pixelWidth = CGImageGetWidth(cgImage);
+            size_t pixelHeight = CGImageGetHeight(cgImage);
+            image = [[NSImage alloc] initWithCGImage:cgImage
+                                                 size:NSMakeSize((CGFloat)pixelWidth, (CGFloat)pixelHeight)];
+            NSUInteger cost = (NSUInteger)(pixelHeight * CGImageGetBytesPerRow(cgImage));
+            if (image != nil) {
+                NSCache *cache = [self cacheForBucketIndex:task->bucketIndex];
+                [cache setObject:image forKey:task->cacheKey cost:cost];
+            }
+            [image autorelease];
+        }
+    }
+    if (cgImage != NULL) {
+        CGImageRelease(cgImage);
+    }
+    if (!valid) {
+        return;
+    }
+
+    // 先摘除等待者再回调，回调内重入取消/新请求不会修改当前遍历
+    NSMutableArray *waiters = task->waiters;
+    task->waiters = nil;
+    for (PastePalImageWaiter *waiter in waiters) {
+        PastePalImageRequest *request = waiter->request;
+        if (request == nil || request->cancelled || request->finished) {
+            continue;
+        }
+        request->finished = YES;
+        request->store = nil;
+        PastePalImageCompletionBlock completion = waiter->completion;
+        if (completion != NULL) {
+            completion(image);
+        }
+    }
+    [waiters release];
+}
+
+-(void) cancelRequest:(PastePalImageRequest *)request
+{
+    if (request == nil || request->cacheKey == nil) {
+        return;
+    }
+    PastePalImageTask *task = [pendingImageTasks objectForKey:request->cacheKey];
+    if (task == nil || task->waiters == nil) {
+        return;
+    }
+    NSMutableArray *waiters = task->waiters;
+    NSUInteger matchIndex = NSNotFound;
+    for (NSUInteger i = 0; i < [waiters count]; i++) {
+        PastePalImageWaiter *waiter = [waiters objectAtIndex:i];
+        if (waiter->request == request) {
+            matchIndex = i;
+            break;
+        }
+    }
+    if (matchIndex == NSNotFound) {
+        return;
+    }
+    PastePalImageWaiter *removed = [[waiters objectAtIndex:matchIndex] retain];
+    [waiters removeObjectAtIndex:matchIndex];
+    [removed release];
+    if ([waiters count] == 0) {
+        // 所有等待者都已取消：标记任务作废；尚未开始的解码会直接跳过，已开始的解码结果会被丢弃
+        [task markCancelled];
+        [pendingImageTasks removeObjectForKey:task->cacheKey];
+    }
+}
+
+-(void) cancelAllPendingImageRequests
+{
+    NSArray *tasks = [pendingImageTasks allValues];
+    for (PastePalImageTask *task in tasks) {
+        [task markCancelled];
+        if (task->waiters != nil) {
+            for (PastePalImageWaiter *waiter in task->waiters) {
+                PastePalImageRequest *request = waiter->request;
+                request->cancelled = YES;
+                request->finished = YES;
+                request->store = nil;
+            }
+            [task->waiters removeAllObjects];
+        }
+    }
+    [pendingImageTasks removeAllObjects];
+}
+
+#pragma mark - 粘贴格式
 
 -(NSData *) encodedDataForCGImage:(CGImageRef)image uti:(NSString *)uti
 {

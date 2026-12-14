@@ -131,8 +131,12 @@
 -(void) bezelPreviewDidRequestFavorite;
 -(void) bezelPreviewDidRequestDelete;
 -(void) bezelPreviewDidRequestClose;
--(NSImage *) bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
--(NSImage *) bezelPreviewImageForClipping:(PastePalClipping *)clipping;
+-(NSImage *) bezelCachedImageForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
+-(PastePalImageRequest *) bezelRequestImageForClipping:(PastePalClipping *)clipping
+                                          maxPixelSize:(NSInteger)maxPixelSize
+                                             priority:(PastePalImageRequestPriority)priority
+                                           completion:(PastePalImageCompletionBlock)completion;
+-(void) bezelCancelImageRequest:(PastePalImageRequest *)request;
 
 // Menu related
 -(void) updateMenu;

@@ -374,8 +374,47 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 @end
 
+// 异步图片请求上下文：block 只强持有 context；owner/token 为 assign，由视图/预览栏持有生命周期。
+// 解绑或销毁时调用 invalidate 将 owner 置 nil 并取消 token，避免回调串到新绑定或已释放对象。
+@protocol BezelImageRequestOwner <NSObject>
+-(void)applyRequestedImage:(NSImage *)image context:(BezelImageRequestContext *)context;
+@end
+
+@interface BezelImageRequestContext : NSObject {
+@public
+    id<BezelImageRequestOwner> owner; // assign：发起请求的行/卡片/窗口
+    NSUInteger generation;
+    PastePalImageRequest *token; // assign：当前在途请求句柄
+    PastePalClipping *clipping; // retained：用于校验回调对应的条目对象
+    // 请求在返回 token 前同步回调时，先暂存结果，待调用方设置 token 后立即应用
+    BOOL completedBeforeToken;
+    NSImage *completedImage; // retained
+}
+-(void)invalidate;
+@end
+
+@implementation BezelImageRequestContext
+
+-(void)invalidate
+{
+    owner = nil;
+    token = nil;
+    [completedImage release];
+    completedImage = nil;
+    completedBeforeToken = NO;
+}
+
+-(void)dealloc
+{
+    [clipping release];
+    [completedImage release];
+    [super dealloc];
+}
+
+@end
+
 // 子视图与窗口同文件，先声明窗口的内部方法，避免各自重复实现
-@interface BezelWindow () <NSSearchFieldDelegate, NSAnimationDelegate>
+@interface BezelWindow () <NSSearchFieldDelegate, NSAnimationDelegate, BezelImageRequestOwner>
 - (void)layoutContent;
 - (void)updateEmptyView;
 - (void)updateDocumentGeometry;
@@ -390,7 +429,14 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)previewFavoriteRequested;
 - (void)previewDeleteRequested;
 - (void)previewCloseRequested;
-- (NSImage *)thumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
+- (NSImage *)cachedImageForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
+- (PastePalImageRequest *)requestImageForClipping:(PastePalClipping *)clipping
+                                    maxPixelSize:(NSInteger)maxPixelSize
+                                       priority:(PastePalImageRequestPriority)priority
+                                     completion:(PastePalImageCompletionBlock)completion;
+- (void)cancelImageRequest:(PastePalImageRequest *)request;
+- (void)invalidatePreviewImageRequest;
+- (void)beginPreviewImageRequestForClipping:(PastePalClipping *)clipping;
 - (CGFloat)mainWidth;
 - (CGFloat)gridCardHeight;
 - (NSSize)desiredWindowSize;
@@ -669,7 +715,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 #pragma mark - 列表行
 
-@interface BezelRowView : NSView {
+@interface BezelRowView : NSView <BezelImageRequestOwner> {
     BezelWindow *owner; // 窗口持有行视图，assign 避免循环引用
     PastePalClipping *clipping;
     NSInteger rowIndex;
@@ -700,6 +746,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     BOOL lastLayoutShowSourceIcon;
     BOOL lastLayoutIsImage;
     BOOL thumbnailAttempted;
+    BOOL inViewport;
+    NSUInteger imageGeneration;
+    PastePalImageRequest *imageRequest;
+    BezelImageRequestContext *imageRequestContext;
 }
 - (id)initWithOwner:(BezelWindow *)aOwner
               index:(NSInteger)anIndex
@@ -888,6 +938,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         query = copied;
     }
     if (clippingChanged) {
+        // 换图前先取消旧请求并失效上下文，回调不会再写入新条目
+        [self invalidateImageRequest];
         [aClipping retain];
         [clipping release];
         clipping = aClipping;
@@ -928,6 +980,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)dealloc
 {
+    // 视图销毁前取消在途请求，避免异步回调访问已释放视图
+    [self invalidateImageRequest];
     [clipping release];
     [query release];
     [sequenceField release];
@@ -944,11 +998,14 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 // 槽位解绑：清空内容、图片、高亮与跟踪区域，但保留视图对象本身等待下次复用
 - (void)unbind
 {
+    // 先取消在途图片请求并失效上下文，再清 owner
+    [self invalidateImageRequest];
     [self setTrackingEnabled:NO];
     owner = nil;
     rowIndex = NSNotFound;
     hovered = NO;
     selected = NO;
+    inViewport = NO;
     hasContentState = NO;
     thumbnailAttempted = NO;
     hasLayout = NO;
@@ -1041,14 +1098,122 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [self refreshAppearance];
 }
 
-// 只有进入视口才加载缩略图；缓冲行先只渲染文本，避免滚动时批量同步解码
-- (void)setInViewport:(BOOL)inViewport
+// 取消当前缩略图请求并让旧回调失效；已显示的图片保留到换绑定/解绑时清空
+- (void)invalidateImageRequest
+{
+    imageGeneration += 1;
+    if (imageRequestContext != nil) {
+        [imageRequestContext invalidate];
+        [imageRequestContext release];
+        imageRequestContext = nil;
+    }
+    if (imageRequest != nil) {
+        PastePalImageRequest *token = imageRequest;
+        imageRequest = nil;
+        if (owner != nil) {
+            [owner cancelImageRequest:token];
+        } else {
+            [token cancel];
+        }
+        [token release];
+    }
+}
+
+// 只有进入视口才加载缩略图；缓冲行先只渲染文本，避免滚动时批量解码
+- (void)setInViewport:(BOOL)inViewportValue
+{
+    if (inViewport == inViewportValue) {
+        if (inViewportValue) {
+            [self startThumbnailLoadIfNeeded];
+        }
+        return;
+    }
+    inViewport = inViewportValue;
+    if (!inViewport) {
+        // 离开视口时取消在途请求，并允许再次进入视口时重新发起
+        if (imageRequest != nil) {
+            [self invalidateImageRequest];
+            thumbnailAttempted = NO;
+        }
+        return;
+    }
+    [self startThumbnailLoadIfNeeded];
+}
+
+- (void)startThumbnailLoadIfNeeded
 {
     if (!inViewport || owner == nil || clipping == nil || ![clipping isImage] || thumbnailAttempted) {
         return;
     }
     thumbnailAttempted = YES;
-    [thumbnailView setImage:[owner thumbnailForClipping:clipping maxPixelSize:120]];
+    NSInteger maxPixelSize = 120;
+    NSImage *cached = [owner cachedImageForClipping:clipping maxPixelSize:maxPixelSize];
+    if (cached != nil) {
+        [thumbnailView setImage:cached];
+        return;
+    }
+    BezelImageRequestContext *context = [[BezelImageRequestContext alloc] init];
+    context->owner = self;
+    context->generation = imageGeneration;
+    context->clipping = [clipping retain];
+    // block 只强持有 context；context 内的 owner/token 为 assign，不形成循环引用
+    PastePalImageRequest *token = [owner requestImageForClipping:clipping
+                                                     maxPixelSize:maxPixelSize
+                                                        priority:PastePalImageRequestPriorityLow
+                                                      completion:^(NSImage *image) {
+        BezelImageRequestContext *ctx = context;
+        if (ctx->owner == nil) {
+            return;
+        }
+        if (ctx->token == nil) {
+            // 请求在返回 token 前同步回调：暂存结果，交给调用方在设置 token 后应用
+            [ctx->completedImage release];
+            ctx->completedImage = [image retain];
+            ctx->completedBeforeToken = YES;
+            return;
+        }
+        if ([ctx->token isCancelled]) {
+            return;
+        }
+        [ctx->owner applyRequestedImage:image context:ctx];
+    }];
+    if (token == nil) {
+        [context invalidate];
+        [context release];
+        thumbnailAttempted = NO;
+        return;
+    }
+    context->token = token;
+    imageRequestContext = context;
+    imageRequest = [token retain];
+    if (context->completedBeforeToken) {
+        NSImage *completedImage = [context->completedImage retain];
+        [self applyRequestedImage:completedImage context:context];
+        [completedImage release];
+    }
+}
+
+// 异步图片回调：generation、当前 clipping、当前 token 三重校验通过后才应用
+- (void)applyRequestedImage:(NSImage *)image context:(BezelImageRequestContext *)context
+{
+    if (context == nil || context != imageRequestContext || context->owner != self) {
+        return;
+    }
+    if (context->generation != imageGeneration || context->clipping != clipping) {
+        return;
+    }
+    PastePalImageRequest *token = imageRequest;
+    if (token == nil || token != context->token || [token isCancelled]) {
+        return;
+    }
+    [imageRequestContext invalidate];
+    [imageRequestContext release];
+    imageRequestContext = nil;
+    [imageRequest release];
+    imageRequest = nil;
+    if (clipping != nil && [clipping isImage]) {
+        [thumbnailView setImage:image];
+    }
 }
 
 - (void)setSelected:(BOOL)value animated:(BOOL)animated
@@ -1288,7 +1453,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 #pragma mark - 图片网格卡片
 
-@interface BezelGridItemView : NSView {
+@interface BezelGridItemView : NSView <BezelImageRequestOwner> {
     BezelWindow *owner;
     PastePalClipping *clipping;
     NSInteger itemIndex;
@@ -1302,6 +1467,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     BOOL hasLayout;
     NSRect lastLayoutBounds;
     BOOL imageAttempted;
+    BOOL inViewport;
+    NSUInteger imageGeneration;
+    PastePalImageRequest *imageRequest;
+    BezelImageRequestContext *imageRequestContext;
 }
 - (id)initWithOwner:(BezelWindow *)aOwner index:(NSInteger)anIndex clipping:(PastePalClipping *)aClipping;
 - (void)updateWithOwner:(BezelWindow *)aOwner
@@ -1313,6 +1482,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)unbind;
 - (void)setSelected:(BOOL)value animated:(BOOL)animated;
 - (void)applyHighlightAppearanceAnimated:(BOOL)animated;
+- (void)invalidateImageRequest;
+- (void)startImageLoadIfNeeded;
 @end
 
 @implementation BezelGridItemView
@@ -1364,6 +1535,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
 
     BOOL wasInitialized = hasContentState;
+    if (clipping != aClipping) {
+        // 换图前先取消旧请求并失效上下文，回调不会再写入新条目
+        [self invalidateImageRequest];
+    }
     owner = aOwner;
     itemIndex = anIndex;
     appearanceRevision = revision;
@@ -1384,6 +1559,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)dealloc
 {
+    // 视图销毁前取消在途请求，避免异步回调访问已释放视图
+    [self invalidateImageRequest];
     [clipping release];
     [imageView release];
     [super dealloc];
@@ -1392,9 +1569,12 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 // 槽位解绑：清空图片、高亮与选中状态，frame 归零，视图保留给后续复用
 - (void)unbind
 {
+    // 先取消在途图片请求并失效上下文，再清 owner
+    [self invalidateImageRequest];
     owner = nil;
     itemIndex = NSNotFound;
     selected = NO;
+    inViewport = NO;
     hasContentState = NO;
     imageAttempted = NO;
     hasLayout = NO;
@@ -1427,14 +1607,122 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [self applyHighlightAppearanceAnimated:NO];
 }
 
-// 缓冲卡片不请求图片；进入视口后补一次加载
-- (void)setInViewport:(BOOL)inViewport
+// 取消当前图片请求并让旧回调失效；已显示的图片保留到换绑定/解绑时清空
+- (void)invalidateImageRequest
 {
-    if (!inViewport || owner == nil || clipping == nil || imageAttempted) {
+    imageGeneration += 1;
+    if (imageRequestContext != nil) {
+        [imageRequestContext invalidate];
+        [imageRequestContext release];
+        imageRequestContext = nil;
+    }
+    if (imageRequest != nil) {
+        PastePalImageRequest *token = imageRequest;
+        imageRequest = nil;
+        if (owner != nil) {
+            [owner cancelImageRequest:token];
+        } else {
+            [token cancel];
+        }
+        [token release];
+    }
+}
+
+// 缓冲卡片不请求图片；进入视口后补一次异步加载
+- (void)setInViewport:(BOOL)inViewportValue
+{
+    if (inViewport == inViewportValue) {
+        if (inViewportValue) {
+            [self startImageLoadIfNeeded];
+        }
+        return;
+    }
+    inViewport = inViewportValue;
+    if (!inViewport) {
+        // 离开视口时取消在途请求，并允许再次进入视口时重新发起
+        if (imageRequest != nil) {
+            [self invalidateImageRequest];
+            imageAttempted = NO;
+        }
+        return;
+    }
+    [self startImageLoadIfNeeded];
+}
+
+- (void)startImageLoadIfNeeded
+{
+    if (!inViewport || owner == nil || clipping == nil || ![clipping isImage] || imageAttempted) {
         return;
     }
     imageAttempted = YES;
-    [imageView setImage:[owner thumbnailForClipping:clipping maxPixelSize:600]];
+    NSInteger maxPixelSize = 600;
+    NSImage *cached = [owner cachedImageForClipping:clipping maxPixelSize:maxPixelSize];
+    if (cached != nil) {
+        [imageView setImage:cached];
+        return;
+    }
+    BezelImageRequestContext *context = [[BezelImageRequestContext alloc] init];
+    context->owner = self;
+    context->generation = imageGeneration;
+    context->clipping = [clipping retain];
+    // block 只强持有 context；context 内的 owner/token 为 assign，不形成循环引用
+    PastePalImageRequest *token = [owner requestImageForClipping:clipping
+                                                     maxPixelSize:maxPixelSize
+                                                        priority:PastePalImageRequestPriorityLow
+                                                      completion:^(NSImage *image) {
+        BezelImageRequestContext *ctx = context;
+        if (ctx->owner == nil) {
+            return;
+        }
+        if (ctx->token == nil) {
+            // 请求在返回 token 前同步回调：暂存结果，交给调用方在设置 token 后应用
+            [ctx->completedImage release];
+            ctx->completedImage = [image retain];
+            ctx->completedBeforeToken = YES;
+            return;
+        }
+        if ([ctx->token isCancelled]) {
+            return;
+        }
+        [ctx->owner applyRequestedImage:image context:ctx];
+    }];
+    if (token == nil) {
+        [context invalidate];
+        [context release];
+        imageAttempted = NO;
+        return;
+    }
+    context->token = token;
+    imageRequestContext = context;
+    imageRequest = [token retain];
+    if (context->completedBeforeToken) {
+        NSImage *completedImage = [context->completedImage retain];
+        [self applyRequestedImage:completedImage context:context];
+        [completedImage release];
+    }
+}
+
+// 异步图片回调：generation、当前 clipping、当前 token 三重校验通过后才应用
+- (void)applyRequestedImage:(NSImage *)image context:(BezelImageRequestContext *)context
+{
+    if (context == nil || context != imageRequestContext || context->owner != self) {
+        return;
+    }
+    if (context->generation != imageGeneration || context->clipping != clipping) {
+        return;
+    }
+    PastePalImageRequest *token = imageRequest;
+    if (token == nil || token != context->token || [token isCancelled]) {
+        return;
+    }
+    [imageRequestContext invalidate];
+    [imageRequestContext release];
+    imageRequestContext = nil;
+    [imageRequest release];
+    imageRequest = nil;
+    if (clipping != nil && [clipping isImage]) {
+        [imageView setImage:image];
+    }
 }
 
 - (void)setSelected:(BOOL)value animated:(BOOL)animated
@@ -1782,6 +2070,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                 details:(NSArray *)details
                   title:(NSString *)title
                favorite:(BOOL)favorite;
+// 仅替换媒体槽位图片：异步预览图片到达时调用，不重建标题/详情/按钮
+- (void)updateImageOnly:(NSImage *)image;
 @end
 
 @implementation BezelPreviewView
@@ -1889,6 +2179,17 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     // 已收藏时按钮变为“取消收藏”，未收藏时显示“收藏”
     [favoriteButton setTitle:(favorite ? BezelLocalized(@"bezel.preview.unfavorite", @"Unfavorite")
                                        : BezelLocalized(@"bezel.preview.favorite", @"Favorite"))];
+}
+
+- (void)updateImageOnly:(NSImage *)image
+{
+    BOOL hasImage = (image != nil);
+    [imageView setImage:image];
+    [imageView setHidden:!hasImage];
+    // 文本与图片共用媒体槽位，同一时间只显示其一；图片到达后隐藏文本占位
+    if (hasImage) {
+        [textView setHidden:YES];
+    }
 }
 
 - (void)refreshAppearance
@@ -2217,7 +2518,18 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 {
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    // 销毁窗口前先取消所有在途图片请求并失效回调上下文，再释放视图/数据；
+    // 先断开 delegate，取消请求走 token 自身 cancel，避免回调到正在销毁的外部对象
+    bezelDelegate = nil;
+    [super setDelegate:nil];
+    [self invalidatePreviewImageRequest];
+    [self unbindAllSlots:listSlotBindings];
+    [self unbindAllSlots:gridSlotBindings];
     [self stopPreviewFrameAnimation];
+    [previewClipping release];
+    previewClipping = nil;
+    [previewImage release];
+    previewImage = nil;
     [rootView release];
     [effectView release];
     [backgroundView release];
@@ -2246,16 +2558,156 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [super setDelegate:newDelegate];
 }
 
-- (NSImage *)thumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
+- (NSImage *)cachedImageForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
 {
-    // 未绑定的槽位没有 clipping
+    // 未绑定或非图片条目直接返回；只查内存缓存，不做磁盘读取/解码
     if (clipping == nil) {
         return nil;
     }
-    if (bezelDelegate != nil && [bezelDelegate respondsToSelector:@selector(bezelThumbnailForClipping:maxPixelSize:)]) {
-        return [bezelDelegate bezelThumbnailForClipping:clipping maxPixelSize:maxPixelSize];
+    if (bezelDelegate != nil &&
+        [bezelDelegate respondsToSelector:@selector(bezelCachedImageForClipping:maxPixelSize:)]) {
+        return [bezelDelegate bezelCachedImageForClipping:clipping maxPixelSize:maxPixelSize];
     }
     return nil;
+}
+
+- (PastePalImageRequest *)requestImageForClipping:(PastePalClipping *)clipping
+                                     maxPixelSize:(NSInteger)maxPixelSize
+                                        priority:(PastePalImageRequestPriority)priority
+                                      completion:(PastePalImageCompletionBlock)completion
+{
+    if (clipping == nil) {
+        return nil;
+    }
+    if (bezelDelegate != nil &&
+        [bezelDelegate respondsToSelector:@selector(bezelRequestImageForClipping:maxPixelSize:priority:completion:)]) {
+        return [bezelDelegate bezelRequestImageForClipping:clipping
+                                              maxPixelSize:maxPixelSize
+                                                 priority:priority
+                                               completion:completion];
+    }
+    return nil;
+}
+
+- (void)cancelImageRequest:(PastePalImageRequest *)request
+{
+    if (request == nil) {
+        return;
+    }
+    if (bezelDelegate != nil &&
+        [bezelDelegate respondsToSelector:@selector(bezelCancelImageRequest:)]) {
+        [bezelDelegate bezelCancelImageRequest:request];
+        return;
+    }
+    [request cancel];
+}
+
+// 取消当前预览图片请求并失效旧回调：generation 递增保证旧结果不会落到新内容上
+- (void)invalidatePreviewImageRequest
+{
+    previewGeneration += 1;
+    if (previewImageRequestContext != nil) {
+        [previewImageRequestContext invalidate];
+        [previewImageRequestContext release];
+        previewImageRequestContext = nil;
+    }
+    if (previewImageRequest != nil) {
+        PastePalImageRequest *token = previewImageRequest;
+        previewImageRequest = nil;
+        [self cancelImageRequest:token];
+        [token release];
+    }
+}
+
+- (void)beginPreviewImageRequestForClipping:(PastePalClipping *)clipping
+{
+    if (clipping == nil || !previewVisible || previewClipping != clipping) {
+        return;
+    }
+    if (previewImageRequest != nil || previewImageRequestContext != nil) {
+        return;
+    }
+    BezelImageRequestContext *context = [[BezelImageRequestContext alloc] init];
+    context->owner = self;
+    context->generation = previewGeneration;
+    context->clipping = [clipping retain];
+    // block 只强持有 context；context 内的 owner/token 为 assign，不形成循环引用
+    PastePalImageRequest *token = [self requestImageForClipping:clipping
+                                                  maxPixelSize:1000
+                                                     priority:PastePalImageRequestPriorityHigh
+                                                   completion:^(NSImage *image) {
+        BezelImageRequestContext *ctx = context;
+        if (ctx->owner == nil) {
+            return;
+        }
+        if (ctx->token == nil) {
+            // 请求在返回 token 前同步回调：暂存结果，交给调用方在设置 token 后应用
+            [ctx->completedImage release];
+            ctx->completedImage = [image retain];
+            ctx->completedBeforeToken = YES;
+            return;
+        }
+        if ([ctx->token isCancelled]) {
+            return;
+        }
+        [ctx->owner applyRequestedImage:image context:ctx];
+    }];
+    if (token == nil) {
+        [context invalidate];
+        [context release];
+        // 无法发起请求（例如 delegate 缺失）：按图片缺失语义收起预览
+        if (previewVisible && previewClipping == clipping && previewImage == nil) {
+            [self hidePreviewAnimated:YES];
+        }
+        return;
+    }
+    context->token = token;
+    previewImageRequestContext = context;
+    previewImageRequest = [token retain];
+    if (context->completedBeforeToken) {
+        NSImage *completedImage = [context->completedImage retain];
+        [self applyRequestedImage:completedImage context:context];
+        [completedImage release];
+    }
+}
+
+// 异步预览图回调：owner/generation/clipping/token 全部一致且未取消才应用
+- (void)applyRequestedImage:(NSImage *)image context:(BezelImageRequestContext *)context
+{
+    if (context == nil || context != previewImageRequestContext || context->owner != self) {
+        return;
+    }
+    if (context->generation != previewGeneration || context->clipping != previewClipping) {
+        return;
+    }
+    PastePalImageRequest *token = previewImageRequest;
+    if (token == nil || token != context->token || [token isCancelled]) {
+        return;
+    }
+    BOOL stillCurrent = (previewVisible && previewClipping == context->clipping);
+    [previewImageRequestContext invalidate];
+    [previewImageRequestContext release];
+    previewImageRequestContext = nil;
+    [previewImageRequest release];
+    previewImageRequest = nil;
+
+    if (image != nil) {
+        if (!stillCurrent) {
+            return;
+        }
+        // 只替换预览 imageView 图片，不重建列表、不重设标题/详情/按钮
+        NSImage *retained = [image retain];
+        [previewImage release];
+        previewImage = retained;
+        [previewView updateImageOnly:image];
+        return;
+    }
+    // 图片文件缺失/解码失败：不保留空预览，按原有语义收起
+    if (stillCurrent) {
+        [previewImage release];
+        previewImage = nil;
+        [self hidePreviewAnimated:YES];
+    }
 }
 
 #pragma mark - 对外状态
@@ -2348,6 +2800,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     totalCount = 0;
     previewVisible = NO;
     previewClosing = NO;
+    [self invalidatePreviewImageRequest];
+    [previewClipping release];
+    previewClipping = nil;
+    [previewImage release];
+    previewImage = nil;
     [self stopPreviewFrameAnimation];
     [previewView setHidden:YES];
     [previewView updateWithImage:nil text:nil details:nil title:nil favorite:NO];
@@ -2813,17 +3270,72 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                       favorite:(BOOL)favorite
 {
     BOOL wasVisible = previewVisible;
+    BOOL isImage = (clipping != nil && [clipping isImage]);
+    NSImage *displayImage = nil;
+    BOOL shouldRequestImage = NO;
+
     previewVisible = YES;
     previewClosing = NO;
-    [previewView updateWithImage:image text:text details:details title:title favorite:favorite];
+
+    if (isImage) {
+        BOOL samePreviewItem = (previewClipping == clipping);
+        if (samePreviewItem && (previewImage != nil || previewImageRequest != nil)) {
+            // 同一图片条目原地刷新（如收藏切换）：保留已显示图片或在途请求，不重新解码
+            displayImage = previewImage;
+        } else {
+            // 切换条目：先取消旧请求并清掉旧图，避免异步回调串图
+            [self invalidatePreviewImageRequest];
+            [clipping retain];
+            [previewClipping release];
+            previewClipping = clipping;
+            [previewImage release];
+            previewImage = nil;
+
+            NSImage *resolved = image;
+            if (resolved == nil) {
+                // 只同步查内存缓存；未命中先显示预览框架并异步解码 1000px 大图
+                resolved = [self cachedImageForClipping:clipping maxPixelSize:1000];
+            }
+            if (resolved != nil) {
+                previewImage = [resolved retain];
+                displayImage = previewImage;
+            } else {
+                shouldRequestImage = YES;
+            }
+        }
+    } else {
+        // 文本/链接或空条目：取消图片请求并清空图片状态
+        if (previewClipping != clipping || previewImageRequest != nil ||
+            previewImageRequestContext != nil || previewImage != nil) {
+            [self invalidatePreviewImageRequest];
+            [clipping retain];
+            [previewClipping release];
+            previewClipping = clipping;
+            [previewImage release];
+            previewImage = nil;
+        }
+        displayImage = image;
+    }
+
+    [previewView updateWithImage:displayImage
+                             text:text
+                          details:details
+                            title:title
+                         favorite:favorite];
     [previewView setHidden:NO];
     // 预览固定在 x=760；窗口仍为 760 宽时完全在裁切区外，随宽度增加逐步揭示
     [self layoutContent];
     if (wasVisible) {
         // 预览已展开时只换内容，不重启尺寸动画
+        if (shouldRequestImage) {
+            [self beginPreviewImageRequestForClipping:clipping];
+        }
         return;
     }
     [self applyDesiredWindowSizeAnimated:YES];
+    if (shouldRequestImage) {
+        [self beginPreviewImageRequestForClipping:clipping];
+    }
 }
 
 - (void)hidePreview
@@ -2836,6 +3348,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     if (!previewVisible) {
         return;
     }
+    // 关闭预览时立即取消在途请求并释放当前预览图引用；
+    // 收起动画期间 previewView 保留旧画面直到动画结束再清空
+    [self invalidatePreviewImageRequest];
+    [previewClipping release];
+    previewClipping = nil;
+    [previewImage release];
+    previewImage = nil;
     previewVisible = NO;
     // 收起动画期间列表仍按 760 布局，预览保持可见并被窗口右缘裁掉
     previewClosing = animated && !BezelReduceMotion();
