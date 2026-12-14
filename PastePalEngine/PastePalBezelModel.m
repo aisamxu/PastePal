@@ -55,8 +55,11 @@
             case PastePalBezelFilterLinks:
                 kindMatches = [clipping isLink];
                 break;
-            case PastePalBezelFilterAll:
             case PastePalBezelFilterFavorites:
+                // 收藏是条目属性，直接在唯一历史时间线上过滤
+                kindMatches = [clipping isFavorite];
+                break;
+            case PastePalBezelFilterAll:
             default:
                 kindMatches = YES;
                 break;

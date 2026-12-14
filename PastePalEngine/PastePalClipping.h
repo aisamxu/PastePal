@@ -46,6 +46,8 @@ typedef enum {
     int imagePixelHeight;
 // 图片文件字节数，计入总容量上限
     NSInteger imageByteSize;
+// 收藏标记：收藏是历史条目自身的属性，不再使用独立的收藏 store
+    BOOL clipFavorite;
 }
 
 -(id) initWithContents:(NSString *)contents withType:(NSString *)type withDisplayLength:(int)displayLength withAppLocalizedName:(NSString *)localizedName withAppBundleURL:(NSString *)bundleURL withTimestamp:(NSInteger)timestamp;
@@ -89,6 +91,8 @@ typedef enum {
 -(NSString *) appBundleURL;
 -(NSInteger) timestamp;
 -(BOOL) hasName;
+-(BOOL) isFavorite;
+-(void) setFavorite:(BOOL)newFavorite;
 
 // 图片元数据；文本条目这些值均为 nil/0
 -(BOOL) isImage;

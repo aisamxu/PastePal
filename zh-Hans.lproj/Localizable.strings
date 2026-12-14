@@ -20,12 +20,14 @@
 "bezel.subtitle.link" = "链接";
 "bezel.preview.paste" = "粘贴";
 "bezel.preview.favorite" = "收藏";
+"bezel.preview.unfavorite" = "取消收藏";
 "bezel.preview.delete" = "删除";
 "bezel.preview.close" = "关闭预览";
 "bezel.preview.imageTitle" = "图片";
 "bezel.preview.textTitle" = "文本";
 "bezel.preview.linkTitle" = "链接";
 "bezel.preview.dimensions" = "%d × %d 像素";
+"bezel.row.dimensions" = "%d × %d";
 "bezel.preview.source" = "来自 %@";
 "bezel.empty.query.title" = "没有找到“%@”";
 "bezel.empty.query.subtitle" = "换个关键词试试，或清空搜索。";
@@ -81,7 +83,7 @@
 /* 警告与提示 */
 "alert.accessibility.message" = "为了使应用正常工作，请在“辅助功能”应用列表中勾选 PastePal。";
 "alert.clear.title" = "清除剪贴历史";
-"alert.clear.message" = "确定要清除所有最近的剪贴内容吗？";
+"alert.clear.message" = "确定要清除所有最近的剪贴内容吗？收藏内容会保留。";
 "alert.clear.clear" = "清除";
 "alert.resize.title" = "调整历史条数";
 "alert.resize.message" = "将历史条数调到低于当前数量会丢失部分剪贴内容。";

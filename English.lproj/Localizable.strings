@@ -20,12 +20,14 @@
 "bezel.subtitle.link" = "Link";
 "bezel.preview.paste" = "Paste";
 "bezel.preview.favorite" = "Favorite";
+"bezel.preview.unfavorite" = "Unfavorite";
 "bezel.preview.delete" = "Delete";
 "bezel.preview.close" = "Close preview";
 "bezel.preview.imageTitle" = "Image";
 "bezel.preview.textTitle" = "Text";
 "bezel.preview.linkTitle" = "Link";
 "bezel.preview.dimensions" = "%d × %d px";
+"bezel.row.dimensions" = "%d × %d";
 "bezel.preview.source" = "From %@";
 "bezel.empty.query.title" = "No results for “%@”";
 "bezel.empty.query.subtitle" = "Try a different keyword, or clear the search.";
@@ -81,7 +83,7 @@
 /* Alerts */
 "alert.accessibility.message" = "For correct functioning of the app please tick PastePal in Accessibility apps list";
 "alert.clear.title" = "Clear Clipping List";
-"alert.clear.message" = "Do you want to clear all recent clippings?";
+"alert.clear.message" = "Do you want to clear all recent clippings? Favorites will be kept.";
 "alert.clear.clear" = "Clear";
 "alert.resize.title" = "Resize Stack";
 "alert.resize.message" = "Resizing the stack to a value below its present size will cause clippings to be lost.";

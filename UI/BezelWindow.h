@@ -72,8 +72,6 @@
     BezelScrollIndicatorView *scrollIndicator;
 
     NSArray *clippings;
-    // 收藏条目：只用于行内星标显示，不参与列表与导航
-    NSArray *favoriteClippings;
     NSMutableArray *rowViews;
     // 已创建但暂不使用的行/网格视图，复用而不是销毁后重建
     NSMutableArray *rowPool;
@@ -104,7 +102,6 @@
 - (void)resetForDisplay;
 
 - (void)updateWithClippings:(NSArray *)newClippings
-                  favorites:(NSArray *)newFavorites
               selectedIndex:(NSInteger)newSelectedIndex
                       query:(NSString *)newQuery
                      filter:(PastePalBezelFilter)newFilter
@@ -132,7 +129,8 @@
                          image:(NSImage *)image
                           text:(NSString *)text
                        details:(NSArray *)details
-                         title:(NSString *)title;
+                         title:(NSString *)title
+                      favorite:(BOOL)favorite;
 // 默认带动画；搜索词/筛选变化时用 hidePreviewAnimated:NO 立即让位
 - (void)hidePreview;
 - (void)hidePreviewAnimated:(BOOL)animated;

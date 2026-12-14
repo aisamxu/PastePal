@@ -45,6 +45,10 @@
     // 浮窗按筛选分别记住上次选中的条目；lastBezelSelectionIdentity 供下次唤起时恢复
     NSMutableDictionary          *bezelSelectionMemory;
     NSString                     *lastBezelSelectionIdentity;
+    // 上次使用的筛选（仅在本次运行内保留）；下次唤起若无新复制则恢复
+    PastePalBezelFilter          lastBezelFilter;
+    // 复制事件到达后置位：下次唤起必须定位到最新条目，而不是上次选中项
+    BOOL                         bezelHasPendingNewClipping;
     // 「浮窗」偏好页控件，恢复默认设置时需要直接更新
     NSSegmentedControl          *bezelTruncationControl;
     NSSegmentedControl          *bezelRowDensityControl;
@@ -138,7 +142,6 @@
 // Preference related
 -(IBAction) showPreferencePanel:(id)sender;
 -(IBAction) setRememberNumPref:(id)sender;
--(IBAction) setFavoritesRememberNumPref:(id)sender;
 -(IBAction) setDisplayNumPref:(id)sender;
 -(IBAction) setBezelAlpha:(id)sender;
 -(IBAction) setBezelAppearance:(id)sender;

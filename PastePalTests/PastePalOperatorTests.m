@@ -17,7 +17,6 @@ static NSArray *PastePalTestDefaultKeys(void)
 {
     return [NSArray arrayWithObjects:
             @"rememberNum",
-            @"favoritesRememberNum",
             @"savePreference",
             @"removeDuplicates",
             @"pasteMovesToTop",
@@ -91,7 +90,6 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
         [defaults removeObjectForKey:key];
     }
     [defaults setInteger:10 forKey:@"rememberNum"];
-    [defaults setInteger:10 forKey:@"favoritesRememberNum"];
     [defaults setInteger:0 forKey:@"savePreference"];
     [defaults setBool:NO forKey:@"removeDuplicates"];
     [defaults setBool:NO forKey:@"pasteMovesToTop"];
@@ -180,7 +178,7 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
 
 - (void)testUnifiedWindowEvictsOldestAndDeletesImageFile
 {
-    [operator setRememberNum:3 forPrimaryStore:YES];
+    [operator setRememberNum:3];
     [self addText:@"text one"];
 
     NSData *red = PastePalTestPNGData(12, 12, 1.0, 0.0, 0.0);
@@ -246,21 +244,111 @@ static NSData *PastePalTestPNGData(int width, int height, CGFloat red, CGFloat g
     XCTAssertTrue([self addImageData:red]);
     NSString *file = [[[operator clippingAtStackPosition] imageFile] retain];
 
-    // 图片移入收藏后历史被清空，文件仍应保留
-    XCTAssertTrue([operator saveFromStackToFavorites]);
-    XCTAssertTrue([imageStore fileExistsForImageFile:file]);
+    // 收藏是条目属性：收藏后“全部清除”保留条目与其图片文件
+    XCTAssertTrue([operator toggleFavoriteAtIndex:0]);
+    XCTAssertTrue([[operator clippingAtStackPosition] isFavorite]);
     [operator clearList];
+    XCTAssertEqual([operator jcListCount], 1);
     XCTAssertTrue([imageStore fileExistsForImageFile:file]);
 
-    // 收藏也被清空后，文件才允许删除
-    [operator toggleToFromFavoritesStore];
-    XCTAssertTrue([operator favoritesStoreIsSelected]);
-    XCTAssertEqual([operator jcListCount], 1);
-    [operator clearList];
+    // 只有用户显式删除该收藏条目后，文件才允许被清扫
+    XCTAssertTrue([operator clearItemAtIndex:0]);
+    XCTAssertEqual([operator jcListCount], 0);
     XCTAssertFalse([imageStore fileExistsForImageFile:file]);
-    [operator toggleToFromFavoritesStore];
 
     [file release];
+}
+
+- (void)testFavoritesAreNotTrimmedByRememberNum
+{
+    [operator setRememberNum:3];
+    [self addText:@"old favorite"];
+    XCTAssertTrue([operator toggleFavoriteAtIndex:0]);
+
+    [self addText:@"new one"];
+    [self addText:@"new two"];
+    [self addText:@"new three"];
+    [self addText:@"new four"];
+
+    // 收藏不占条数配额：非收藏条目被修剪到 3 条，收藏条目仍在栈底
+    NSArray *clippings = [operator previousClippings:10 containing:nil];
+    XCTAssertEqual([clippings count], 4);
+    PastePalClipping *favorite = [clippings lastObject];
+    XCTAssertEqualObjects([favorite contents], @"old favorite");
+    XCTAssertTrue([favorite isFavorite]);
+    XCTAssertEqualObjects([[clippings objectAtIndex:0] contents], @"new four");
+}
+
+- (void)testFavoriteImageIsNotEvictedByCapacity
+{
+    NSData *big = PastePalTestPNGData(200, 200, 1.0, 0.0, 0.0);
+    NSData *small = PastePalTestPNGData(1, 1, 0.0, 0.0, 1.0);
+    XCTAssertTrue([self addImageData:big]);
+    NSString *bigFile = [[[operator clippingAtStackPosition] imageFile] retain];
+    XCTAssertTrue([operator toggleFavoriteAtIndex:0]);
+
+    // 容量上限只按小图计算；若把收藏大图计入，最旧的大图会被淘汰
+    [[NSUserDefaults standardUserDefaults] setInteger:(NSInteger)[small length] forKey:@"imageHistoryMaxBytes"];
+    XCTAssertTrue([self addImageData:small]);
+
+    XCTAssertEqual([operator jcListCount], 2);
+    XCTAssertTrue([imageStore fileExistsForImageFile:bigFile]);
+
+    [bigFile release];
+}
+
+- (void)testLegacyFavoritesListMigratesIntoUnifiedHistory
+{
+    // 构造 0.8 格式：历史与收藏分两个数组，收藏条目未带 Favorite 键
+    NSDictionary *textA = [NSDictionary dictionaryWithObjectsAndKeys:
+                           @"text A", @"Contents",
+                           @"NSStringPboardType", @"Type",
+                           [NSNumber numberWithInt:100], @"Timestamp", nil];
+    NSDictionary *textB = [NSDictionary dictionaryWithObjectsAndKeys:
+                           @"text B", @"Contents",
+                           @"NSStringPboardType", @"Type",
+                           [NSNumber numberWithInt:200], @"Timestamp", nil];
+    NSDictionary *textC = [NSDictionary dictionaryWithObjectsAndKeys:
+                           @"text C", @"Contents",
+                           @"NSStringPboardType", @"Type",
+                           [NSNumber numberWithInt:300], @"Timestamp", nil];
+    // jcList 与 favoritesList 都是新→旧；A 同时存在于两边，应按内容去重
+    NSDictionary *legacyStore = [NSDictionary dictionaryWithObjectsAndKeys:
+                                 @"0.8", @"version",
+                                 [NSNumber numberWithInt:10], @"rememberNum",
+                                 [NSArray arrayWithObjects:textB, textA, nil], @"jcList",
+                                 [NSArray arrayWithObjects:textA, textC, nil], @"favoritesList",
+                                 nil];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setObject:legacyStore forKey:@"store"];
+    [defaults setInteger:1 forKey:@"savePreference"];
+
+    PastePalOperator *migrated = [[PastePalOperator alloc] init];
+    [migrated setImageStore:imageStore];
+    [migrated awakeFromNibDisplaying:10 withDisplayLength:40 withSaveSelector:NULL forTarget:nil];
+
+    NSArray *clippings = [migrated previousClippings:10 containing:nil];
+    XCTAssertEqual([clippings count], 3);
+    XCTAssertEqualObjects([[clippings objectAtIndex:0] contents], @"text B");
+    XCTAssertEqualObjects([[clippings objectAtIndex:1] contents], @"text A");
+    XCTAssertEqualObjects([[clippings objectAtIndex:2] contents], @"text C");
+    XCTAssertFalse([[clippings objectAtIndex:0] isFavorite]);
+    XCTAssertTrue([[clippings objectAtIndex:1] isFavorite]);
+    XCTAssertTrue([[clippings objectAtIndex:2] isFavorite]);
+
+    // 保存后应升级为 0.9：单个 jcList，只有收藏项带 Favorite
+    [migrated saveEngine];
+    NSDictionary *saved = [defaults dictionaryForKey:@"store"];
+    XCTAssertEqualObjects([saved objectForKey:@"version"], @"0.9");
+    XCTAssertNil([saved objectForKey:@"favoritesList"]);
+    XCTAssertNil([saved objectForKey:@"favoritesRememberNum"]);
+    NSArray *savedList = [saved objectForKey:@"jcList"];
+    XCTAssertEqual([savedList count], 3);
+    XCTAssertNil([[savedList objectAtIndex:0] objectForKey:@"Favorite"]);
+    XCTAssertEqualObjects([[savedList objectAtIndex:1] objectForKey:@"Favorite"], [NSNumber numberWithBool:YES]);
+    XCTAssertEqualObjects([[savedList objectAtIndex:2] objectForKey:@"Favorite"], [NSNumber numberWithBool:YES]);
+
+    [migrated release];
 }
 
 - (void)testImageMetadataRoundTripsAndMissingFileIsSkipped

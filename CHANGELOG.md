@@ -3,6 +3,47 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- The bezel remembers the active filter (All, Text, Images, Links, or
+  Favorites), not just the selected item per filter, and reopens on it.
+- After a new clipping is copied, the next bezel open selects that clipping at
+  row 1. If the remembered filter would hide it, the bezel falls back to All.
+- The preview's favorite button now reads Unfavorite for an already-favorited
+  clipping.
+- Image rows show pixel dimensions on the first line and format plus byte size
+  on the second, with the thumbnail on the left and both lines right-aligned;
+  the source app name and `Image` prefix are gone.
+- Image-grid timestamps sit on a rounded translucent label so they stay
+  readable over bright or dark thumbnails.
+
+### Changed
+
+- Favorites are a flag on a history clipping instead of a separate store.
+  Pressing F or the preview button toggles the flag; the Favorites filter shows
+  flagged entries in the normal timeline, and Clear removes only unfavorited
+  entries.
+- Favorites no longer count toward `rememberNum` or the image storage cap and
+  are never removed automatically. The separate favorites-count setting in
+  Preferences > General is removed.
+- The focus-search shortcut moved from Appearance to the Hotkeys tab.
+- Sticky bezel is on by default for new installations.
+- `Flycut` is now the first library listed in the acknowledgements, and the
+  early-feedback thank-you paragraph is removed.
+
+### Fixed
+
+- Oversized images no longer cover the timestamp in the top-right corner of an
+  image-grid card.
+
+### Notes
+
+- The persistence format is now 0.9: one `jcList`, with `Favorite = YES` on
+  favorited entries. Existing 0.8 data (`favoritesList`) is merged into the
+  single history by content on first load, then saved as 0.9.
+
 ## 1.3.2 - 2026-12-14
 
 ### Changed

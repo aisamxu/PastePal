@@ -68,6 +68,8 @@
 -(int) rememberNum;
 -(int) displayLen;
 -(int) jcListCount;
+// 未收藏条目数：rememberNum 只约束这部分，收藏不占历史条数配额
+-(int) nonFavoriteCount;
 -(bool) modifiedSinceLastSaveStore;
 -(NSArray *) insertionJournal;
 -(NSArray *) deletionJournal;
@@ -95,6 +97,12 @@
 
 // Delete all list clippings
 -(void) clearList;
+
+// 只清除未收藏条目；收藏作为历史属性保留
+-(void) clearNonFavorites;
+
+// 切换收藏标记并通知界面刷新
+-(void) setFavorite:(BOOL)favorite atIndex:(int)index;
 
 // Merge all list clippings
 -(void) mergeList;
