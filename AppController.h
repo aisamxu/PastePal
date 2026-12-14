@@ -34,6 +34,8 @@
 	SRKeyCodeTransformer        *srTransformer;
 	BOOL						isBezelDisplayed;
 	BOOL						isBezelPinned; // stickyBezel 打开时为 YES，窗口失焦不自动关闭
+	// 一次浮窗会话只允许粘贴一次，防止重复的修饰键释放事件造成双粘贴
+	BOOL						bezelPasteScheduled;
 	NSString					*currentKeycodeCharacter;
     NSDateFormatter*            dateFormat;
 
@@ -127,6 +129,7 @@
 -(void) bezelPreviewDidRequestClose;
 -(NSImage *) bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
 -(NSImage *) bezelPreviewImageForClipping:(PastePalClipping *)clipping;
+-(NSString *) bezelImageInfoForClipping:(PastePalClipping *)clipping;
 
 // Menu related
 -(void) updateMenu;

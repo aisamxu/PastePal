@@ -79,6 +79,7 @@ static NSLocale *PastePalDisplayLocale(void)
 // 预览
 -(void)togglePreviewForSelected;
 -(void)refreshPreviewAfterSelection;
+-(NSArray *)imageMetadataPartsForClipping:(PastePalClipping *)clipping;
 -(NSArray *)previewDetailsForClipping:(PastePalClipping *)clipping;
 -(NSString *)formatNameForUTI:(NSString *)uti;
 
@@ -818,25 +819,13 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [content addSubview:bezelAutoScrollCheckbox];
     [bezelAutoScrollCheckbox release];
 
-    NSTextField *note = [self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.scrollingNote", @"Continuous scrolling with a fixed 10-row viewport — no paging.")
-                                            frame:NSMakeRect(14, height - 236, 450, 34)
-                                             bold:NO];
-    [note setFont:[NSFont systemFontOfSize:10.5]];
-    [content addSubview:note];
-
     [content addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.searchHotkey", @"Focus search:")
-                                            frame:NSMakeRect(14, height - 284, 150, 18)
+                                            frame:NSMakeRect(14, height - 236, 150, 18)
                                              bold:YES]];
-    searchRecorder = [[SRRecorderControl alloc] initWithFrame:NSMakeRect(170, height - 288, 180, 24)];
+    searchRecorder = [[SRRecorderControl alloc] initWithFrame:NSMakeRect(170, height - 240, 180, 24)];
     [searchRecorder setAllowsKeyOnly:YES escapeKeysRecord:NO];
     [searchRecorder setDelegate:self];
     [content addSubview:searchRecorder];
-
-    NSTextField *hint = [self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.searchHint", @"Press the shortcut to focus the search field. Default: /")
-                                            frame:NSMakeRect(14, height - 320, 450, 30)
-                                             bold:NO];
-    [hint setFont:[NSFont systemFontOfSize:10.5]];
-    [content addSubview:hint];
 
     NSButton *resetButton = [[NSButton alloc] initWithFrame:NSMakeRect(14, 14, 150, 28)];
     [resetButton setTitle:PastePalLocalized(@"prefs.bezel.reset", @"Restore Defaults")];
@@ -1135,6 +1124,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)pasteFromStack
 {
+	// 修饰键释放可能产生重复的 flagsChanged 事件；同一次浮窗会话只粘贴一次
+	if ( bezelPasteScheduled ) {
+		return;
+	}
+	bezelPasteScheduled = YES;
 	PastePalClipping *clipping = [pastePalOperator getClippingFromStackPosition];
 	if ( nil != clipping ) {
 		[self addClippingToPasteboard:clipping];
@@ -1410,7 +1404,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     NSUInteger modifiers = [theEvent modifierFlags];
     NSString *characters = [theEvent charactersIgnoringModifiers];
     unichar pressed = ([characters length] > 0) ? [characters characterAtIndex:0] : 0;
-    NSInteger verticalStep = [bezel isShowingImageGrid] ? 2 : 1;
     // 「循环浮窗」偏好：上下键在首尾循环；翻页仍按页夹取，避免位置难以预期
     BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
 
@@ -1439,11 +1432,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             break;
         case NSUpArrowFunctionKey:
         case 0x6B: // k
-            [self moveSelectionByItems:-verticalStep wrap:wrapsAround];
+            [self moveSelectionByItems:-1 wrap:wrapsAround];
             break;
         case NSDownArrowFunctionKey:
         case 0x6A: // j
-            [self moveSelectionByItems:verticalStep wrap:wrapsAround];
+            [self moveSelectionByItems:1 wrap:wrapsAround];
             break;
         case NSLeftArrowFunctionKey:
             // 左右键切换筛选：全部 → 文本 → 图片 → 链接 → 收藏
@@ -1649,9 +1642,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)bezelSearchMoveBy:(NSInteger)delta
 {
-    NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
     BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
-    [self moveSelectionByItems:(delta > 0 ? step : -step) wrap:wrapsAround];
+    [self moveSelectionByItems:(delta > 0 ? 1 : -1) wrap:wrapsAround];
 }
 
 - (void)bezelSearchPageBy:(NSInteger)pages
@@ -1761,23 +1753,35 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
                             title:title];
 }
 
-- (NSArray *)previewDetailsForClipping:(PastePalClipping *)clipping
+- (NSArray *)imageMetadataPartsForClipping:(PastePalClipping *)clipping
 {
-    NSMutableArray *details = [NSMutableArray array];
+    // 尺寸、格式、大小：图片行下方的紧凑信息与预览栏共用同一份数据
+    NSMutableArray *parts = [NSMutableArray array];
     if ( [clipping imagePixelWidth] > 0 && [clipping imagePixelHeight] > 0 ) {
-        [details addObject:[NSString stringWithFormat:
+        [parts addObject:[NSString stringWithFormat:
             PastePalLocalized(@"bezel.preview.dimensions", @"%d × %d px"),
             [clipping imagePixelWidth], [clipping imagePixelHeight]]];
     }
     NSString *format = [self formatNameForUTI:[clipping imageUTI]];
     if ( [format length] > 0 ) {
-        [details addObject:format];
+        [parts addObject:format];
     }
     if ( [clipping imageByteSize] > 0 ) {
         NSByteCountFormatter *formatter = [[[NSByteCountFormatter alloc] init] autorelease];
         [formatter setCountStyle:NSByteCountFormatterCountStyleFile];
-        [details addObject:[formatter stringFromByteCount:[clipping imageByteSize]]];
+        [parts addObject:[formatter stringFromByteCount:[clipping imageByteSize]]];
     }
+    return parts;
+}
+
+- (NSString *)bezelImageInfoForClipping:(PastePalClipping *)clipping
+{
+    return [[self imageMetadataPartsForClipping:clipping] componentsJoinedByString:@" · "];
+}
+
+- (NSArray *)previewDetailsForClipping:(PastePalClipping *)clipping
+{
+    NSMutableArray *details = [NSMutableArray arrayWithArray:[self imageMetadataPartsForClipping:clipping]];
     NSString *source = [clipping appLocalizedName];
     if ( [source length] > 0 ) {
         [details addObject:[NSString stringWithFormat:
@@ -1940,6 +1944,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void)showBezel
 {
     // 上一次停留在收藏筛选时先回到历史；浮窗每次打开都从干净状态开始
+    bezelPasteScheduled = NO;
     [pastePalOperator restoreStashedStore];
 
     [bezelModel release];
@@ -1977,6 +1982,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 {
     // 先落标志，避免 orderOut 触发的 windowDidResignKey: 递归调用 hideApp
     isBezelDisplayed = NO;
+    bezelPasteScheduled = NO;
 	[bezel orderOut:nil];
 	[bezel resetForDisplay];
     [bezelFocusState reset];
@@ -2009,9 +2015,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		}
 		[self showBezel];
 	} else {
-        NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
         BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
-        [self moveSelectionByItems:step wrap:wrapsAround];
+        [self moveSelectionByItems:1 wrap:wrapsAround];
 	}
 }
 

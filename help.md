@@ -12,11 +12,11 @@ history bezel, or use the PastePal menu-bar icon.
 **The Bezel**
 
 The bezel is a translucent panel that appears in the middle of the screen and
-shows up to ten clippings at a time. It opens at the clipping you selected or
-pasted last, so you can pick up where you left off. Move the selection with the
-Up and Down arrow keys (or `j` and `k`); the list scrolls continuously and does
-not use pages. The Left and Right arrow keys switch between the All, Text,
-Images, Links, and Favorites filters.
+shows a continuously scrolling list of clippings. It opens at the clipping you
+selected or pasted last, so you can pick up where you left off. Move the
+selection with the Up and Down arrow keys (or `j` and `k`); the list scrolls
+continuously and does not use pages. The Left and Right arrow keys switch
+between the All, Text, Images, Links, and Favorites filters.
 
 If "sticky bezel" is enabled, you do not need to hold the Command key. Press
 Return to paste the selected item and close the bezel, or Esc to close it
@@ -70,9 +70,10 @@ scope. Clearing the search restores the previous selection and scroll position.
 PastePal records clipboard images alongside text in the same history timeline.
 
 - Supported clipboard formats: PNG, TIFF, JPEG, and HEIC.
-- Images are shown as a two-column grid with thumbnails. Use Up/Down (or
-  `j`/`k`) and the paging keys to move through the grid; Left/Right switch
-  filters.
+- Image entries appear as rows that take one to three standard row heights
+  depending on their aspect ratio. Each row shows the image with its
+  dimensions, format, and byte size underneath. Use Up/Down (or `j`/`k`) and
+  the paging keys to move through the list; Left/Right switch filters.
 - Press Space to open the side preview. It shows the full image, dimensions,
   format, byte size, source application, and timestamp, with Paste, Favorite,
   and Delete buttons.

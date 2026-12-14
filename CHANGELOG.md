@@ -3,6 +3,27 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- Releasing the hotkey pastes only once; the same clipping was previously
+  pasted twice.
+- Clicking a row, empty space, the filter control, or a preview button now ends
+  search editing instead of leaving the search field focused.
+- The search field no longer draws the system focus ring over the bezel.
+
+### Changed
+
+- The bezel is narrower (600 × 642) and the footer with the clipping count is
+  gone. The list fills the space below the header.
+- Images are shown as single-column rows that take one to three standard row
+  heights depending on their aspect ratio, with dimensions, format, and byte
+  size below each image. The two-column image grid is gone.
+- Multi-line text rows end the first line with an ellipsis.
+- Preferences > Bezel no longer shows the fixed-viewport note or the focus
+  search hint.
+
 ## 1.2.0 - 2026-12-14
 
 ### Fixed

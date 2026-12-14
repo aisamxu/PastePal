@@ -11,16 +11,16 @@ AppKit.
 ## Features
 
 - Text and image clipboard history in a single timeline
-- Global hotkey (Shift-Command-V by default) with a multi-row bezel showing ten
-  clippings at a time
+- Global hotkey (Shift-Command-V by default) with a continuously scrolling
+  multi-row bezel
 - Light, dark, or Follow System bezel appearance (Preferences > Appearance)
 - Live search plus All, Text, Images, Links, and Favorites filters, switchable
   with the Left and Right arrow keys
 - Per-filter selection memory: reopening the bezel returns to the item you last
   picked, and each filter restores its own last selection
 - Optional wraparound navigation with Up/Down (first and last items adjacent)
-- Image grid and a side preview with dimensions, format, size, source, and
-  paste/favorite/delete actions
+- Image rows sized by aspect ratio, with dimensions, format, and size beneath
+  each image, plus a side preview with source and paste/favorite/delete actions
 - Favorites, merge, delete, and clear
 - English and Simplified Chinese interfaces with an in-app language switch
   (PastePal restarts to apply the change)
