@@ -47,7 +47,7 @@ from the last clipping to the first and back; paging still stops at the ends.
 - **s** or **S**: Save the selected text clipping to a file. Capital **S**
   also deletes it from the history. Images cannot be saved this way.
 - **/**: Focus the search field. The shortcut can be changed in
-  Preferences > Bezel.
+  Preferences > Appearance.
 - **Command-,**: Open the PastePal preferences panel.
 
 **Search and filters**
@@ -99,14 +99,14 @@ clipboard tracking, for example while copying passwords.
 **Preferences**
 
 The preferences panel lets you change the hotkey, history size, bezel behavior,
-image storage limit, launch-at-login, and other options. The Bezel tab also
-controls long-text truncation, row density, source icons, auto-scrolling, and
-the focus-search shortcut.
+image storage limit, launch-at-login, and other options.
 
 The Appearance tab sets the bezel appearance to Follow System, Light, or Dark;
 Follow System tracks the macOS light and dark mode. The transparency slider
 adjusts the background strength in either appearance and leaves the text
-unchanged.
+unchanged; at the lightest setting the panel becomes fully transparent. The same
+tab controls long-text truncation, row density, source icons, auto-scrolling,
+and the focus-search shortcut.
 
 The General tab includes a Language menu with Follow System, 简体中文, and
 English. Changing the language asks you to restart PastePal; the new language

@@ -51,8 +51,7 @@ static NSLocale *PastePalDisplayLocale(void)
 @interface AppController ()
 -(void)buildImageHistoryPreferenceRow;
 -(void)buildLanguagePreferenceRow;
--(void)buildBezelPreferencePanel;
--(void)buildBezelPreferenceRowsInBox:(NSBox *)box;
+-(void)buildBezelPreferenceRowsBelowY:(CGFloat)topY;
 -(IBAction)setImageHistoryMaxBytes:(id)sender;
 -(void)addClippingToPasteboard:(PastePalClipping *)clipping;
 -(void)addImageToPasteboard:(PastePalClipping *)clipping;
@@ -216,7 +215,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void)awakeFromNib
 {
 	[self buildAppearancesPreferencePanel];
-	[self buildBezelPreferencePanel];
 
 	// We no longer get autosave from ShortcutRecorder, so let's set the recorder by hand
 	if ( [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"ShortcutRecorder mainHotkey"] ) {
@@ -657,7 +655,15 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 -(void) buildAppearancesPreferencePanel
 {
-	int nextYMax = -1;
+	// 「浮窗」页已并入本页：先把底框拉到整个 tab 高度，下方空间留给浮窗设置
+	NSView *tabContentView = [appearancePanel superview];
+	if (tabContentView != nil) {
+		NSRect panelFrame = [appearancePanel frame];
+		panelFrame.origin.y = 0.0;
+		panelFrame.size.height = [tabContentView bounds].size.height;
+		[appearancePanel setFrame:panelFrame];
+	}
+	CGFloat nextYMax = -1.0;
 	// 浮窗外观：跟随系统 / 浅色 / 深色，默认跟随系统
 	NSView *row = [self preferencePanelPopUpRowForText:PastePalLocalized(@"prefs.appearance.theme", @"Appearance")
 	                                             items:[NSArray arrayWithObjects:
@@ -674,7 +680,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 											 withTicks:16
 											   minText:PastePalLocalized(@"prefs.appearance.lighter", @"Lighter")
 											   maxText:PastePalLocalized(@"prefs.appearance.darker", @"Darker")
-											  minValue:0.1
+											  minValue:0.0
 											  maxValue:0.9
 											 frameMaxY:nextYMax
 											   binding:@"bezelAlpha"
@@ -691,6 +697,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 										action:@selector(switchMenuIcon:)];
 	[appearancePanel addSubview:row];
 	nextYMax = row.frame.origin.y;
+
+	// 浮窗行为设置与外观同页：截断、行密度、来源图标、自动滚动、聚焦搜索
+	[self buildBezelPreferenceRowsBelowY:nextYMax];
 
 //	row = [self preferencePanelCheckboxRowForText:@"Animate bezel appearance"
 //										frameMaxY:nextYMax
@@ -732,107 +741,76 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     return [label autorelease];
 }
 
--(void) buildBezelPreferencePanel
+// 浮窗设置作为「外观」页里的一个小节，从 topY 往下排布
+-(void) buildBezelPreferenceRowsBelowY:(CGFloat)topY
 {
-    NSTabView *tabView = (NSTabView *)PastePalFindSubviewOfClass([prefsPanel contentView], [NSTabView class]);
-    if (!tabView) {
-        return;
-    }
-    NSString *identifier = @"io.github.aisamxu.PastePal.preferences.bezel";
-    for (NSTabViewItem *existing in [tabView tabViewItems]) {
-        if ([[existing identifier] isEqualToString:identifier]) {
-            return;
-        }
-    }
+    NSTextField *sectionLabel = [self bezelPreferenceLabel:PastePalLocalized(@"prefs.appearance.bezel", @"Bezel")
+                                                     frame:NSMakeRect(8, topY - 22, 200, 16)
+                                                      bold:YES];
+    [appearancePanel addSubview:sectionLabel];
+    CGFloat y = topY - 30.0;
 
-    NSView *itemView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 507, 430)];
-    NSBox *box = [[NSBox alloc] initWithFrame:NSMakeRect(0, 0, 502, 430)];
-    [box setTitlePosition:NSNoTitle];
-    [box setBorderType:NSNoBorder];
-    [itemView addSubview:box];
-    [self buildBezelPreferenceRowsInBox:box];
-
-    NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:identifier];
-    [item setLabel:PastePalLocalized(@"prefs.tab.bezel", @"Bezel")];
-    [item setView:itemView];
-
-    NSInteger insertIndex = MIN(3, [tabView numberOfTabViewItems]);
-    [tabView insertTabViewItem:item atIndex:insertIndex];
-
-    [item release];
-    [box release];
-    [itemView release];
-
-    // UKPrefsPanel 可能先于 AppController awake；若已建好工具栏则重建以包含新页
-    if ([UKPrefsPanel sharedPanel] != nil) {
-        [[UKPrefsPanel sharedPanel] reloadTabs];
-    }
-}
-
--(void) buildBezelPreferenceRowsInBox:(NSBox *)box
-{
-    NSView *content = [box contentView];
-    CGFloat height = [content bounds].size.height;
-    if (height < 300.0) {
-        height = 430.0;
-    }
-
-    [content addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.truncation", @"Long text truncation:")
-                                            frame:NSMakeRect(14, height - 84, 150, 18)
-                                             bold:YES]];
-    bezelTruncationControl = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(170, height - 88, 180, 24)];
+    [appearancePanel addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.truncation", @"Truncation:")
+                                                     frame:NSMakeRect(8, y - 22, 96, 18)
+                                                      bold:NO]];
+    bezelTruncationControl = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(109, y - 24, 180, 24)];
     [bezelTruncationControl setSegmentCount:2];
     [bezelTruncationControl setSegmentStyle:NSSegmentStyleRounded];
     [bezelTruncationControl setLabel:PastePalLocalized(@"prefs.bezel.truncation.middle", @"Middle") forSegment:0];
     [bezelTruncationControl setLabel:PastePalLocalized(@"prefs.bezel.truncation.tail", @"Tail") forSegment:1];
     [bezelTruncationControl setTarget:self];
     [bezelTruncationControl setAction:@selector(setBezelTruncationMode:)];
-    [content addSubview:bezelTruncationControl];
+    [appearancePanel addSubview:bezelTruncationControl];
     [bezelTruncationControl release];
+    y -= 38.0;
 
-    [content addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.density", @"Row density:")
-                                            frame:NSMakeRect(14, height - 124, 150, 18)
-                                             bold:YES]];
-    bezelRowDensityControl = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(170, height - 128, 180, 24)];
+    [appearancePanel addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.density", @"Row density:")
+                                                     frame:NSMakeRect(8, y - 22, 96, 18)
+                                                      bold:NO]];
+    bezelRowDensityControl = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(109, y - 24, 180, 24)];
     [bezelRowDensityControl setSegmentCount:2];
     [bezelRowDensityControl setSegmentStyle:NSSegmentStyleRounded];
     [bezelRowDensityControl setLabel:PastePalLocalized(@"prefs.bezel.density.comfortable", @"Comfortable") forSegment:0];
     [bezelRowDensityControl setLabel:PastePalLocalized(@"prefs.bezel.density.compact", @"Compact") forSegment:1];
     [bezelRowDensityControl setTarget:self];
     [bezelRowDensityControl setAction:@selector(setBezelRowDensity:)];
-    [content addSubview:bezelRowDensityControl];
+    [appearancePanel addSubview:bezelRowDensityControl];
     [bezelRowDensityControl release];
+    y -= 38.0;
 
-    bezelSourceIconCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(14, height - 162, 420, 20)];
+    bezelSourceIconCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(8, y - 20, 420, 20)];
     [bezelSourceIconCheckbox setButtonType:NSSwitchButton];
     [bezelSourceIconCheckbox setTitle:PastePalLocalized(@"prefs.bezel.sourceIcon", @"Show source app icon")];
     [bezelSourceIconCheckbox setTarget:self];
     [bezelSourceIconCheckbox setAction:@selector(toggleBezelSourceIcon:)];
-    [content addSubview:bezelSourceIconCheckbox];
+    [appearancePanel addSubview:bezelSourceIconCheckbox];
     [bezelSourceIconCheckbox release];
+    y -= 30.0;
 
-    bezelAutoScrollCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(14, height - 192, 420, 20)];
+    bezelAutoScrollCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(8, y - 20, 420, 20)];
     [bezelAutoScrollCheckbox setButtonType:NSSwitchButton];
     [bezelAutoScrollCheckbox setTitle:PastePalLocalized(@"prefs.bezel.autoScroll", @"Auto-scroll selection into view")];
     [bezelAutoScrollCheckbox setTarget:self];
     [bezelAutoScrollCheckbox setAction:@selector(toggleBezelAutoScroll:)];
-    [content addSubview:bezelAutoScrollCheckbox];
+    [appearancePanel addSubview:bezelAutoScrollCheckbox];
     [bezelAutoScrollCheckbox release];
+    y -= 30.0;
 
-    [content addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.searchHotkey", @"Focus search:")
-                                            frame:NSMakeRect(14, height - 236, 150, 18)
-                                             bold:YES]];
-    searchRecorder = [[SRRecorderControl alloc] initWithFrame:NSMakeRect(170, height - 240, 180, 24)];
+    [appearancePanel addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.searchHotkey", @"Focus search:")
+                                                     frame:NSMakeRect(8, y - 22, 96, 18)
+                                                      bold:NO]];
+    searchRecorder = [[SRRecorderControl alloc] initWithFrame:NSMakeRect(109, y - 24, 180, 24)];
     [searchRecorder setAllowsKeyOnly:YES escapeKeysRecord:NO];
     [searchRecorder setDelegate:self];
-    [content addSubview:searchRecorder];
+    [appearancePanel addSubview:searchRecorder];
+    [searchRecorder release];
 
-    NSButton *resetButton = [[NSButton alloc] initWithFrame:NSMakeRect(14, 14, 150, 28)];
+    NSButton *resetButton = [[NSButton alloc] initWithFrame:NSMakeRect(8, 14, 150, 28)];
     [resetButton setTitle:PastePalLocalized(@"prefs.bezel.reset", @"Restore Defaults")];
     [resetButton setBezelStyle:NSBezelStyleRounded];
     [resetButton setTarget:self];
     [resetButton setAction:@selector(resetBezelPreferences:)];
-    [content addSubview:resetButton];
+    [appearancePanel addSubview:resetButton];
     [resetButton release];
 
     [self applyBezelPreferenceControls];

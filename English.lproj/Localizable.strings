@@ -25,9 +25,6 @@
 "bezel.preview.imageTitle" = "Image";
 "bezel.preview.dimensions" = "%d × %d px";
 "bezel.preview.source" = "From %@";
-"bezel.footer.count.zero" = "0 items";
-"bezel.footer.count.one" = "1 item";
-"bezel.footer.count" = "%ld items";
 "bezel.empty.query.title" = "No results for “%@”";
 "bezel.empty.query.subtitle" = "Try a different keyword, or clear the search.";
 "bezel.empty.query.scope" = "Searches text, image descriptions, and source app names.";
@@ -44,9 +41,9 @@
 "bezel.time.days" = "%ld d ago";
 "bezel.dateFormat" = "EEEE, MMMM dd 'at' h:mm a";
 
-/* Preferences — Bezel tab */
-"prefs.tab.bezel" = "Bezel";
-"prefs.bezel.truncation" = "Long text truncation:";
+/* Preferences — Bezel settings (section of the Appearance tab) */
+"prefs.appearance.bezel" = "Bezel";
+"prefs.bezel.truncation" = "Truncation:";
 "prefs.bezel.truncation.middle" = "Middle";
 "prefs.bezel.truncation.tail" = "Tail";
 "prefs.bezel.density" = "Row density:";

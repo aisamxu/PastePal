@@ -13,7 +13,8 @@ AppKit.
 - Text and image clipboard history in a single timeline
 - Global hotkey (Shift-Command-V by default) with a continuously scrolling
   multi-row bezel
-- Light, dark, or Follow System bezel appearance (Preferences > Appearance)
+- Light, dark, or Follow System bezel appearance, transparency, and bezel
+  behavior settings (Preferences > Appearance)
 - Live search plus All, Text, Images, Links, and Favorites filters, switchable
   with the Left and Right arrow keys
 - Per-filter selection memory: reopening the bezel returns to the item you last
