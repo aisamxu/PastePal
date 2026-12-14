@@ -10,29 +10,14 @@
 #import "BezelWindow.h"
 #import "PastePalClipping.h"
 #import "PastePalClipping+Bezel.h"
+#import "PastePalBezelViewport.h"
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
 
-// 基础尺寸：列表、搜索、图片网格共用 760 宽；预览仅在此基础上向右追加 300
-static const CGFloat BezelHeaderHeight = 72.0;
-static const CGFloat BezelBaseWidth = 760.0;
-static const CGFloat BezelBaseHeight = 600.0;
-// 搜索无结果或结果很少时的下限；有结果时按完整行数在 280...600 间自适应
-static const CGFloat BezelSearchMinHeight = 280.0;
-// 预览栏宽度；预览总宽 = BezelBaseWidth + BezelPreviewWidth
-static const CGFloat BezelPreviewWidth = 300.0;
-// 列表内容区上下内边距，需与 rebuildContent 的行布局保持一致
-static const CGFloat BezelListVerticalInset = 8.0;
-// 预览开合的窗口尺寸动画时长
+// 预览开合的窗口尺寸动画时长；其余几何常量与公式统一放到 PastePalBezelViewport
 static const NSTimeInterval BezelPreviewAnimationDuration = 0.16;
-static const CGFloat BezelRowHeightComfortable = 51.0;
-static const CGFloat BezelRowHeightCompact = 43.0;
-static const CGFloat BezelListInset = 10.0;
-static const CGFloat BezelGridCardHeight = 240.0;
-static const CGFloat BezelGridGap = 12.0;
-static const CGFloat BezelGridInset = 20.0;
 
 // 文案统一通过默认值回退到英文，中文等本地化由 Localizable.strings 提供
 static NSString *BezelLocalized(NSString *key, NSString *fallback)
@@ -56,21 +41,7 @@ static NSLocale *BezelDisplayLocale(void)
 static CGFloat BezelRowHeight(void)
 {
     NSInteger density = [[NSUserDefaults standardUserDefaults] integerForKey:@"bezelRowDensity"];
-    return density == 1 ? BezelRowHeightCompact : BezelRowHeightComfortable;
-}
-
-// 搜索结果窗口高度：顶栏 + 上下内边距 + 完整行高；先封顶行数，避免底部露出半行
-// 舒适密度最多 10 行、紧凑最多 11 行；结果很少时用 280 兜底
-static CGFloat BezelSearchWindowHeight(NSInteger resultCount, CGFloat rowHeight)
-{
-    if (resultCount <= 0) {
-        return BezelSearchMinHeight;
-    }
-    CGFloat chrome = BezelHeaderHeight + BezelListVerticalInset * 2.0;
-    NSInteger maxRows = (NSInteger)floor((BezelBaseHeight - chrome) / rowHeight);
-    maxRows = MAX(1, maxRows);
-    NSInteger rows = MIN(resultCount, maxRows);
-    return MAX(BezelSearchMinHeight, MIN(BezelBaseHeight, chrome + rows * rowHeight));
+    return [PastePalBezelViewport rowHeightForCompact:(density == 1)];
 }
 
 static NSInteger BezelTruncationMode(void)
@@ -1648,7 +1619,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 + (NSSize)defaultWindowSize
 {
-    return NSMakeSize(BezelBaseWidth, BezelBaseHeight);
+    return NSMakeSize(PastePalBezelBaseWidth, PastePalBezelBaseHeight);
 }
 
 - (id)initWithContentRect:(NSRect)contentRect
@@ -1988,27 +1959,19 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (NSInteger)firstVisibleIndex
 {
-    if ([clippings count] == 0) {
+    NSInteger count = (NSInteger)[clippings count];
+    if (count == 0) {
         return 0;
     }
     CGFloat offset = NSMinY([[scrollView contentView] bounds]);
-    NSInteger first = 0;
     if (showingGrid) {
-        CGFloat cardHeight = [self gridCardHeight];
-        CGFloat stride = cardHeight + BezelGridGap;
-        NSInteger row = (NSInteger)floor(MAX(0.0, offset - 12.0) / stride);
-        first = row * 2;
-    } else {
-        CGFloat rowHeight = BezelRowHeight();
-        first = (NSInteger)floor(MAX(0.0, offset - BezelListVerticalInset) / rowHeight);
+        return [PastePalBezelViewport firstVisibleGridIndexForOffset:offset
+                                                         cardHeight:[self gridCardHeight]
+                                                             count:count];
     }
-    if (first < 0) {
-        first = 0;
-    }
-    if (first >= (NSInteger)[clippings count]) {
-        first = (NSInteger)[clippings count] - 1;
-    }
-    return first;
+    return [PastePalBezelViewport firstVisibleListIndexForOffset:offset
+                                                       rowHeight:BezelRowHeight()
+                                                           count:count];
 }
 
 - (void)scrollToFirstVisibleIndex:(NSInteger)index
@@ -2025,14 +1988,15 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
     CGFloat offset = 0.0;
     if (showingGrid) {
-        NSInteger row = index / 2;
-        offset = 12.0 + row * ([self gridCardHeight] + BezelGridGap);
+        offset = [PastePalBezelViewport gridScrollOffsetForIndex:index
+                                                     cardHeight:[self gridCardHeight]];
     } else {
-        offset = BezelListVerticalInset + index * BezelRowHeight();
+        offset = [PastePalBezelViewport listScrollOffsetForIndex:index rowHeight:BezelRowHeight()];
     }
     NSClipView *clipView = [scrollView contentView];
-    CGFloat maxOffset = MAX(0.0, NSHeight([documentView frame]) - NSHeight([clipView bounds]));
-    offset = MIN(MAX(0.0, offset), maxOffset);
+    offset = [PastePalBezelViewport clampedScrollOffset:offset
+                                         documentHeight:NSHeight([documentView frame])
+                                         viewportHeight:NSHeight([clipView bounds])];
     [clipView scrollToPoint:NSMakePoint(0.0, offset)];
     [scrollView reflectScrolledClipView:clipView];
 }
@@ -2040,14 +2004,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (NSInteger)pageStep
 {
     if (showingGrid) {
-        CGFloat cardHeight = [self gridCardHeight];
-        NSInteger rows = (NSInteger)floor(MAX(0.0, [self listViewportHeight] - 24.0) / (cardHeight + BezelGridGap));
-        rows = MAX(1, rows);
-        return rows * 2;
+        return [PastePalBezelViewport gridPageStepForViewportHeight:[self listViewportHeight]
+                                                        cardHeight:[self gridCardHeight]];
     }
-    CGFloat rowHeight = BezelRowHeight();
-    NSInteger rows = (NSInteger)floor(MAX(0.0, [self listViewportHeight] - 16.0) / rowHeight);
-    return MAX(1, rows);
+    return [PastePalBezelViewport listPageStepForViewportHeight:[self listViewportHeight]
+                                                      rowHeight:BezelRowHeight()];
 }
 
 - (BOOL)isShowingImageGrid
@@ -2062,7 +2023,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (CGFloat)gridCardHeight
 {
-    return BezelGridCardHeight;
+    return PastePalBezelGridCardHeight;
 }
 
 - (CGFloat)mainWidth
@@ -2070,20 +2031,21 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     CGFloat width = NSWidth([rootView bounds]);
     if (previewVisible || previewClosing) {
         // 展开/收起全过程都按右侧预留 300 计算，列表宽度恒为 760
-        return MAX(BezelBaseWidth, width - BezelPreviewWidth);
+        return MAX(PastePalBezelBaseWidth, width - PastePalBezelPreviewWidth);
     }
-    return MIN(width, BezelBaseWidth);
+    return MIN(width, PastePalBezelBaseWidth);
 }
 
 - (NSSize)desiredWindowSize
 {
-    CGFloat width = BezelBaseWidth;
+    CGFloat width = PastePalBezelBaseWidth;
     if (previewVisible) {
-        width += BezelPreviewWidth;
+        width += PastePalBezelPreviewWidth;
     }
-    CGFloat height = BezelBaseHeight;
+    CGFloat height = PastePalBezelBaseHeight;
     if (!previewVisible && [query length] > 0) {
-        height = BezelSearchWindowHeight((NSInteger)[clippings count], BezelRowHeight());
+        height = [PastePalBezelViewport searchWindowHeightForResultCount:(NSInteger)[clippings count]
+                                                                rowHeight:BezelRowHeight()];
     }
     return NSMakeSize(width, height);
 }
@@ -2279,7 +2241,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
 
     // 指示条只在列表区内浮动：上下各留 6pt，高度随可见比例变化
-    CGFloat contentHeight = MAX(0.0, NSHeight([rootView bounds]) - BezelHeaderHeight);
+    CGFloat contentHeight = MAX(0.0, NSHeight([rootView bounds]) - PastePalBezelHeaderHeight);
     CGFloat trackHeight = MAX(0.0, contentHeight - 12.0);
     CGFloat thumbHeight = MAX(24.0, trackHeight * viewport / documentHeight);
     thumbHeight = MIN(thumbHeight, trackHeight);
@@ -2432,7 +2394,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [effectView setFrame:bounds];
     [backgroundView setFrame:bounds];
 
-    CGFloat headerBottom = height - BezelHeaderHeight;
+    CGFloat headerBottom = height - PastePalBezelHeaderHeight;
     [brandIconView setFrame:NSMakeRect(20.0, headerBottom + 23.0, 26.0, 26.0)];
     [brandLabel setFrame:NSMakeRect(54.0, headerBottom + 27.0, 78.0, 18.0)];
 
@@ -2448,11 +2410,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
 
     // 没有底栏，列表与空状态一直铺到窗口底部
-    CGFloat contentHeight = height - BezelHeaderHeight;
+    CGFloat contentHeight = height - PastePalBezelHeaderHeight;
     [scrollView setFrame:NSMakeRect(0.0, 0.0, mainWidth, contentHeight)];
     [emptyView setFrame:NSMakeRect(0.0, 0.0, mainWidth, contentHeight)];
 
-    [previewView setFrame:NSMakeRect(mainWidth, 0.0, BezelPreviewWidth, height)];
+    [previewView setFrame:NSMakeRect(mainWidth, 0.0, PastePalBezelPreviewWidth, height)];
     [previewView setHidden:!(previewVisible || previewClosing)];
     [self updateScrollIndicator];
 }
@@ -2532,28 +2494,26 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [emptyView setHidden:YES];
 
     CGFloat mainWidth = [self mainWidth];
+    CGFloat viewportHeight = [self listViewportHeight];
     CGFloat documentHeight = 0.0;
     if (wantsGrid) {
-        CGFloat cardWidth = MAX(120.0, (mainWidth - BezelGridInset * 2.0 - BezelGridGap) / 2.0);
         CGFloat cardHeight = [self gridCardHeight];
         for (i = 0; i < count; i++) {
-            NSInteger gridRow = i / 2;
-            NSInteger column = i % 2;
-            CGFloat x = BezelGridInset + column * (cardWidth + BezelGridGap);
-            CGFloat y = 12.0 + gridRow * (cardHeight + BezelGridGap);
             BezelGridItemView *item = (BezelGridItemView *)[rowViews objectAtIndex:i];
             [item updateWithOwner:self index:i clipping:[clippings objectAtIndex:i]];
-            [item setFrame:NSMakeRect(x, y, cardWidth, cardHeight)];
+            [item setFrame:[PastePalBezelViewport frameForGridIndex:i
+                                                         mainWidth:mainWidth
+                                                        cardHeight:cardHeight]];
             [item setSelected:(i == selectedIndex) animated:NO];
         }
-        NSInteger gridRows = (count + 1) / 2;
-        documentHeight = 12.0 + gridRows * cardHeight + MAX(0, gridRows - 1) * BezelGridGap + 12.0;
+        documentHeight = [PastePalBezelViewport gridDocumentHeightForCount:count
+                                                                 cardHeight:cardHeight
+                                                             viewportHeight:viewportHeight];
     } else {
         CGFloat rowHeight = BezelRowHeight();
-        BOOL compact = (rowHeight == BezelRowHeightCompact);
+        BOOL compact = (rowHeight == PastePalBezelRowHeightCompact);
         NSInteger truncationMode = BezelTruncationMode();
         BOOL showIcon = BezelShowSourceIcon();
-        CGFloat y = BezelListVerticalInset;
         for (i = 0; i < count; i++) {
             PastePalClipping *clipping = [clippings objectAtIndex:i];
             BezelRowView *row = (BezelRowView *)[rowViews objectAtIndex:i];
@@ -2564,17 +2524,16 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                   showSourceIcon:showIcon
                            query:query
                         clipping:clipping];
-            [row setFrame:NSMakeRect(BezelListInset, y, MAX(100.0, mainWidth - BezelListInset * 2.0), rowHeight)];
+            [row setFrame:[PastePalBezelViewport frameForListIndex:i
+                                                         mainWidth:mainWidth
+                                                         rowHeight:rowHeight]];
             [row setSelected:(i == selectedIndex) animated:NO];
-            y += rowHeight;
         }
-        documentHeight = y + BezelListVerticalInset;
+        documentHeight = [PastePalBezelViewport listDocumentHeightForCount:count
+                                                                 rowHeight:rowHeight
+                                                            viewportHeight:viewportHeight];
     }
 
-    CGFloat viewportHeight = [self listViewportHeight];
-    if (documentHeight < viewportHeight) {
-        documentHeight = viewportHeight;
-    }
     [documentView setFrame:NSMakeRect(0.0, 0.0, mainWidth, documentHeight)];
     [self updateScrollIndicator];
     [self deduplicateDocumentSublayers];
@@ -2613,10 +2572,18 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (NSRect)frameForIndex:(NSInteger)index
 {
-    if (index < 0 || index >= (NSInteger)[rowViews count]) {
+    NSInteger count = (NSInteger)[clippings count];
+    if (index < 0 || index >= count) {
         return NSZeroRect;
     }
-    return [[rowViews objectAtIndex:index] frame];
+    if (showingGrid) {
+        return [PastePalBezelViewport frameForGridIndex:index
+                                              mainWidth:[self mainWidth]
+                                             cardHeight:[self gridCardHeight]];
+    }
+    return [PastePalBezelViewport frameForListIndex:index
+                                         mainWidth:[self mainWidth]
+                                         rowHeight:BezelRowHeight()];
 }
 
 - (void)scrollSelectedIntoView

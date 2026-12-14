@@ -92,6 +92,10 @@
 		B3A1B2C3D4E5F60718293A19 /* PastePalClipping+Bezel.m in Sources */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293A06 /* PastePalClipping+Bezel.m */; };
 		B3A1B2C3D4E5F60718293A1A /* PastePalBezelModelTests.m in Sources */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293A07 /* PastePalBezelModelTests.m */; };
 		B3A1B2C3D4E5F60718293A1B /* PastePalBezelFocusStateTests.m in Sources */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293A08 /* PastePalBezelFocusStateTests.m */; };
+		B3A1B2C3D4E5F60718293B11 /* PastePalBezelViewport.m in Sources */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293B02 /* PastePalBezelViewport.m */; };
+		B3A1B2C3D4E5F60718293B12 /* PastePalBezelViewport.m in Sources */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293B02 /* PastePalBezelViewport.m */; };
+		B3A1B2C3D4E5F60718293B13 /* PastePalBezelViewport.h in Headers */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293B01 /* PastePalBezelViewport.h */; };
+		B3A1B2C3D4E5F60718293B14 /* PastePalBezelViewportTests.m in Sources */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293B03 /* PastePalBezelViewportTests.m */; };
 		B3A1B2C3D4E5F60718293A25 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293A24 /* Localizable.strings */; };
 		B3A1B2C3D4E5F60718293A29 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293A28 /* InfoPlist.strings */; };
 		B3A1B2C3D4E5F60718293A2D /* ShortcutRecorder.strings in Resources */ = {isa = PBXBuildFile; fileRef = B3A1B2C3D4E5F60718293A2C /* ShortcutRecorder.strings */; };
@@ -208,6 +212,9 @@
 		B3A1B2C3D4E5F60718293A06 /* PastePalClipping+Bezel.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = "PastePalClipping+Bezel.m"; path = "PastePalEngine/PastePalClipping+Bezel.m"; sourceTree = SOURCE_ROOT; };
 		B3A1B2C3D4E5F60718293A07 /* PastePalBezelModelTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PastePalBezelModelTests.m; sourceTree = "<group>"; };
 		B3A1B2C3D4E5F60718293A08 /* PastePalBezelFocusStateTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PastePalBezelFocusStateTests.m; sourceTree = "<group>"; };
+		B3A1B2C3D4E5F60718293B01 /* PastePalBezelViewport.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PastePalBezelViewport.h; path = PastePalEngine/PastePalBezelViewport.h; sourceTree = SOURCE_ROOT; };
+		B3A1B2C3D4E5F60718293B02 /* PastePalBezelViewport.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PastePalBezelViewport.m; path = PastePalEngine/PastePalBezelViewport.m; sourceTree = SOURCE_ROOT; };
+		B3A1B2C3D4E5F60718293B03 /* PastePalBezelViewportTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PastePalBezelViewportTests.m; sourceTree = "<group>"; };
 		AABE497A09FF9CD000A6A239 /* AppController.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = AppController.h; sourceTree = "<group>"; };
 		AABE497B09FF9CD000A6A239 /* AppController.m */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.objc; path = AppController.m; sourceTree = "<group>"; };
 		AAFAC84A0A1BD9DD00DC6025 /* Carbon.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Carbon.framework; path = /System/Library/Frameworks/Carbon.framework; sourceTree = "<absolute>"; };
@@ -269,6 +276,7 @@
 				5A1B2C3D4E5F60718293A503 /* PastePalOperatorTests.m */,
 				B3A1B2C3D4E5F60718293A07 /* PastePalBezelModelTests.m */,
 				B3A1B2C3D4E5F60718293A08 /* PastePalBezelFocusStateTests.m */,
+				B3A1B2C3D4E5F60718293B03 /* PastePalBezelViewportTests.m */,
 				1241E1D2BD5996716E9F28D0 /* Info.plist */,
 			);
 			name = PastePalTests;
@@ -409,6 +417,8 @@
 				B3A1B2C3D4E5F60718293A04 /* PastePalBezelFocusState.m */,
 				B3A1B2C3D4E5F60718293A05 /* PastePalClipping+Bezel.h */,
 				B3A1B2C3D4E5F60718293A06 /* PastePalClipping+Bezel.m */,
+				B3A1B2C3D4E5F60718293B01 /* PastePalBezelViewport.h */,
+				B3A1B2C3D4E5F60718293B02 /* PastePalBezelViewport.m */,
 			);
 			name = PastePalEngine;
 			path = PastePalEngine;
@@ -510,6 +520,7 @@
 				B3A1B2C3D4E5F60718293A14 /* PastePalBezelModel.h in Headers */,
 				B3A1B2C3D4E5F60718293A15 /* PastePalBezelFocusState.h in Headers */,
 				B3A1B2C3D4E5F60718293A16 /* PastePalClipping+Bezel.h in Headers */,
+				B3A1B2C3D4E5F60718293B13 /* PastePalBezelViewport.h in Headers */,
 				773ABFB113E9AA1A00AE3969 /* NSWindow+TrueCenter.h in Headers */,
 				DBEB0C9C1442F2AE0080D24E /* NSWindow+ULIZoomEffect.h in Headers */,
 			);
@@ -680,8 +691,10 @@
 				B3A1B2C3D4E5F60718293A17 /* PastePalBezelModel.m in Sources */,
 				B3A1B2C3D4E5F60718293A18 /* PastePalBezelFocusState.m in Sources */,
 				B3A1B2C3D4E5F60718293A19 /* PastePalClipping+Bezel.m in Sources */,
+				B3A1B2C3D4E5F60718293B12 /* PastePalBezelViewport.m in Sources */,
 				B3A1B2C3D4E5F60718293A1A /* PastePalBezelModelTests.m in Sources */,
 				B3A1B2C3D4E5F60718293A1B /* PastePalBezelFocusStateTests.m in Sources */,
+				B3A1B2C3D4E5F60718293B14 /* PastePalBezelViewportTests.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -712,6 +725,7 @@
 				B3A1B2C3D4E5F60718293A11 /* PastePalBezelModel.m in Sources */,
 				B3A1B2C3D4E5F60718293A12 /* PastePalBezelFocusState.m in Sources */,
 				B3A1B2C3D4E5F60718293A13 /* PastePalClipping+Bezel.m in Sources */,
+				B3A1B2C3D4E5F60718293B11 /* PastePalBezelViewport.m in Sources */,
 				7761C8B3139BDF12000FB3AB /* SRValidator.m in Sources */,
 				773ABFB213E9AA1A00AE3969 /* NSWindow+TrueCenter.m in Sources */,
 				DBEB0C9D1442F2AE0080D24E /* NSWindow+ULIZoomEffect.m in Sources */,
