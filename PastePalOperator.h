@@ -24,12 +24,9 @@
 
 @interface PastePalOperator : NSObject <PastePalStoreDeleteDelegate> {
     int							stackPosition;
-    int							favoritesStackPosition;
-    int							stashedStackPosition;
 
+    // 唯一历史 store；收藏是条目属性，不再有独立收藏 store
     PastePalStore				*clippingStore;
-    PastePalStore				*favoritesStore;
-    PastePalStore				*stashedStore;
 
     // 图片文件存储；图片条目只保存元数据，二进制落盘
     PastePalImageStore      *imageStore;
@@ -58,9 +55,9 @@
 -(PastePalClipping *)getClippingFromIndex:(int) position;
 -(bool) saveFromStack;
 -(bool)clearItemAtStackPosition;
-// 按当前 store 的真实下标删除/移入收藏，供多行浮窗使用
+// 按当前 store 的真实下标删除/切换收藏，供多行浮窗使用
 -(bool)clearItemAtIndex:(int)index;
--(bool)saveItemAtIndexToFavorites:(int)index;
+-(BOOL)toggleFavoriteAtIndex:(int)index;
 -(void)clearList;
 -(void)mergeList;
 
@@ -85,20 +82,11 @@
 
 // Preference related
 -(void) willShowPreferences;
--(int) setRememberNum:(int)newRemember forPrimaryStore:(BOOL) isPrimaryStore;
+-(int) setRememberNum:(int)newRemember;
 
 // Initialization / cleanup related
 -(void)applicationWillTerminate;;
 -(void)awakeFromNibDisplaying:(int) displayNum withDisplayLength:(int) displayLength withSaveSelector:(SEL) selector forTarget:(NSObject*) target;
-
-// Favorites Store related
--(bool)favoritesStoreIsSelected;
-// 收藏条目快照，供浮窗行内星标判断使用
--(NSArray *)favoritesClippings;
--(void)switchToFavoritesStore;
--(bool)restoreStashedStore;
--(void)toggleToFromFavoritesStore;
--(bool)saveFromStackToFavorites;
 
 // Clippings Store related
 -(int)jcListCount;
@@ -133,7 +121,6 @@
 -(void)setDisableStoreTo:(bool) value;
 -(bool)storeDisabled;
 -(void)setClippingsStoreDelegate:(id<PastePalStoreDelegate>) delegate;
--(void)setFavoritesStoreDelegate:(id<PastePalStoreDelegate>) delegate;
 
 /** optional delegate (not retained) */
 @property (nonatomic, nullable, assign) id<PastePalOperatorDelegate> delegate;

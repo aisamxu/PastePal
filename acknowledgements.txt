@@ -1,11 +1,10 @@
 Support: https://github.com/aisamxu/PastePal/issues
 
 PastePal incorporates the following libraries, used with gratitude:
+	• Flycut by General Arcade and contributors (<https://github.com/TermiT/Flycut>)
 	• ShortcutRecorder by Jesper et al. (<http://wafflesoftware.net/>)
 	• a modified version of UKPrefsPanel by Uli Kusterer (<http://www.zathras.de/>)
 	• SGHotKeysLib by Justin Williams (<https://github.com/agilebits/SGHotKeysLib>)
 
 Image storage, sizing, and pasteboard format conversion use Apple's ImageIO and
 CommonCrypto system frameworks.
-
-Thanks to Clare Bates Congdon, Joshua Davis, Brad Graham, David Jacobs, John Kenzie, Adam Rice, Finn Smith, Vera Tobin, and Andre Torrez for early and ongoing feedback, advice, and encouragement.

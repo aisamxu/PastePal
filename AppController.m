@@ -55,6 +55,8 @@ static NSLocale *PastePalDisplayLocale(void)
 -(void)buildImageHistoryPreferenceRow;
 -(void)buildLanguagePreferenceRow;
 -(void)buildBezelPreferenceRowsBelowY:(CGFloat)topY;
+-(void)buildSearchHotkeyPreferenceRow;
+-(int)checkRememberNumPref:(int)newRemember;
 -(IBAction)setImageHistoryMaxBytes:(id)sender;
 -(void)addClippingToPasteboard:(PastePalClipping *)clipping;
 -(void)addImageToPasteboard:(PastePalClipping *)clipping;
@@ -143,7 +145,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		@"bezelAppearance",
 		[NSNumber numberWithFloat:.25],
 		@"bezelAlpha",
-		[NSNumber numberWithBool:NO],
+		// 固定浮窗默认开启：新用户开箱即用，已有显式关闭的用户保持原设置
+		[NSNumber numberWithBool:YES],
 		@"stickyBezel",
 		[NSNumber numberWithBool:NO],
 		@"wraparoundBezel",
@@ -221,6 +224,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void)awakeFromNib
 {
 	[self buildAppearancesPreferencePanel];
+	// 搜索快捷键属于「快捷键」页；在回填 keyCombo 之前创建 recorder
+	[self buildSearchHotkeyPreferenceRow];
 
 	// We no longer get autosave from ShortcutRecorder, so let's set the recorder by hand
 	if ( [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"ShortcutRecorder mainHotkey"] ) {
@@ -246,7 +251,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	pastePalOperator = [[PastePalOperator alloc] init];
 	pastePalOperator.delegate = self;
 	[pastePalOperator setClippingsStoreDelegate:self];
-	[pastePalOperator setFavoritesStoreDelegate:self];
 	[pastePalOperator awakeFromNibDisplaying:[[NSUserDefaults standardUserDefaults] integerForKey:@"displayNum"]
 						 withDisplayLength:[[NSUserDefaults standardUserDefaults] integerForKey:@"displayLen"]
 						  withSaveSelector:@selector(savePreferencesOnDict:)
@@ -505,46 +509,29 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 -(IBAction) setRememberNumPref:(id)sender
 {
-	[self checkRememberNumPref:[sender intValue] forPrimaryStore:YES];
+	[self checkRememberNumPref:[sender intValue]];
 }
 
--(int) checkRememberNumPref:(int)newRemember forPrimaryStore:(BOOL) isPrimaryStore
+-(int) checkRememberNumPref:(int)newRemember
 {
 	int oldRemember = [pastePalOperator rememberNum];
-	int setRemember = [pastePalOperator setRememberNum:newRemember forPrimaryStore:YES];
+	int setRemember = [pastePalOperator setRememberNum:newRemember];
 
-	if ( isPrimaryStore )
+	if ( setRemember == oldRemember )
 	{
-		if ( setRemember == oldRemember )
-		{
+		[self updateMenu];
+	}
+	else if ( setRemember < oldRemember )
+	{
+		// Trim down the number displayed in the menu if it is greater than the new
+		// number to remember.
+		if ( setRemember < [[NSUserDefaults standardUserDefaults] integerForKey:@"displayNum"] ) {
+			[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithInt:setRemember]
+													 forKey:@"displayNum"];
 			[self updateMenu];
-		}
-		else if ( setRemember < oldRemember )
-		{
-			// Trim down the number displayed in the menu if it is greater than the new
-			// number to remember.
-			if ( isPrimaryStore ) {
-				if ( setRemember < [[NSUserDefaults standardUserDefaults] integerForKey:@"displayNum"] ) {
-					[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithInt:setRemember]
-															 forKey:@"displayNum"];
-					[self updateMenu];
-				}
-			}
 		}
 	}
 	return setRemember;
-}
-
--(IBAction) setFavoritesRememberNumPref:(id)sender
-{
-	[self checkFavoritesRememberNumPref:[sender intValue]];
-}
-
--(void) checkFavoritesRememberNumPref:(int)newRemember
-{
-	[pastePalOperator switchToFavoritesStore];
-	[self checkRememberNumPref:newRemember forPrimaryStore:NO];
-	[pastePalOperator restoreStashedStore];
 }
 
 -(IBAction) setDisplayNumPref:(id)sender
@@ -801,16 +788,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [bezelAutoScrollCheckbox setAction:@selector(toggleBezelAutoScroll:)];
     [appearancePanel addSubview:bezelAutoScrollCheckbox];
     [bezelAutoScrollCheckbox release];
-    y -= 30.0;
-
-    [appearancePanel addSubview:[self bezelPreferenceLabel:PastePalLocalized(@"prefs.bezel.searchHotkey", @"Focus search:")
-                                                     frame:NSMakeRect(8, y - 22, 96, 18)
-                                                      bold:NO]];
-    searchRecorder = [[SRRecorderControl alloc] initWithFrame:NSMakeRect(109, y - 24, 180, 24)];
-    [searchRecorder setAllowsKeyOnly:YES escapeKeysRecord:NO];
-    [searchRecorder setDelegate:self];
-    [appearancePanel addSubview:searchRecorder];
-    [searchRecorder release];
 
     NSButton *resetButton = [[NSButton alloc] initWithFrame:NSMakeRect(8, 14, 150, 28)];
     [resetButton setTitle:PastePalLocalized(@"prefs.bezel.reset", @"Restore Defaults")];
@@ -821,6 +798,55 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [resetButton release];
 
     [self applyBezelPreferenceControls];
+}
+
+// 聚焦搜索快捷键在「快捷键」页的 Main Hotkey 行下方，程序化插入以保持
+// 中英文 XIB 结构同步；recorder 右端保持在既有帮助文字 x=247 之前
+-(void)buildSearchHotkeyPreferenceRow
+{
+    NSTabView *tabView = (NSTabView *)PastePalFindSubviewOfClass([prefsPanel contentView], [NSTabView class]);
+    if (!tabView) {
+        return;
+    }
+    NSView *hotkeyView = nil;
+    for (NSTabViewItem *item in [tabView tabViewItems]) {
+        if ([[item identifier] isEqualToString:@"io.github.aisamxu.PastePal.preferences.hotkey"]) {
+            hotkeyView = [item view];
+            break;
+        }
+    }
+    if (!hotkeyView) {
+        return;
+    }
+    NSBox *box = (NSBox *)PastePalFindSubviewOfClass(hotkeyView, [NSBox class]);
+    NSView *container = box ? [box contentView] : hotkeyView;
+    if (!container) {
+        return;
+    }
+    // 防止 awakeFromNib 重入时重复插入
+    for (NSView *subview in [container subviews]) {
+        if ([subview isKindOfClass:[SRRecorderControl class]] && [subview tag] == 20261214) {
+            searchRecorder = (SRRecorderControl *)subview;
+            return;
+        }
+    }
+
+    NSTextField *label = [[NSTextField alloc] initWithFrame:NSMakeRect(16, 52, 78, 18)];
+    [label setStringValue:PastePalLocalized(@"prefs.bezel.searchHotkey", @"Focus search:")];
+    [label setEditable:NO];
+    [label setSelectable:NO];
+    [label setBordered:NO];
+    [label setDrawsBackground:NO];
+    [label setFont:[NSFont systemFontOfSize:10]];
+    [container addSubview:label];
+    [label release];
+
+    searchRecorder = [[SRRecorderControl alloc] initWithFrame:NSMakeRect(96, 49, 143, 22)];
+    [searchRecorder setTag:20261214];
+    [searchRecorder setAllowsKeyOnly:YES escapeKeysRecord:NO];
+    [searchRecorder setDelegate:self];
+    [container addSubview:searchRecorder];
+    [searchRecorder release];
 }
 
 -(void) applyBezelPreferenceControls
@@ -867,13 +893,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [defaults setInteger:0 forKey:@"bezelRowDensity"];
     [defaults setBool:YES forKey:@"bezelShowSourceIcon"];
     [defaults setBool:YES forKey:@"bezelAutoScrollSelection"];
-    NSDictionary *searchCombo = [NSDictionary dictionaryWithObjectsAndKeys:
-                                 [NSNumber numberWithInt:44], @"keyCode",
-                                 [NSNumber numberWithInt:0], @"modifierFlags", nil];
-    [defaults setObject:searchCombo forKey:@"ShortcutRecorder searchHotkey"];
-    if (searchRecorder != nil) {
-        [searchRecorder setKeyCombo:SRMakeKeyCombo(44, 0)];
-    }
+    // 搜索快捷键已移到「快捷键」页，恢复浮窗默认值不再影响它
     [self applyBezelPreferenceControls];
     [bezel reloadPreferences];
 }
@@ -1099,14 +1119,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	}
 }
 
-- (void)restoreStashedStoreAndUpdate
-{
-    if ([pastePalOperator restoreStashedStore])
-    {
-        [self updateBezel];
-    }
-}
-
 - (void)pasteFromStack
 {
 	// 修饰键释放可能产生重复的 flagsChanged 事件；同一次浮窗会话只粘贴一次
@@ -1277,6 +1289,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
                 // background queue and the main thread (e.g. showing the bezel) causes crashes.
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if ( ! [pbCount isEqualTo:pbBlockCount] ) {
+                        // 真正接受本次复制后置位：即使内容与栈顶相同（未实际插入），
+                        // 下次唤起也要定位到最新条目
+                        bezelHasPendingNewClipping = YES;
                         [pastePalOperator addClipping:contents ofType:type fromApp:[currRunningApp localizedName] withAppBundleURL:currRunningApp.bundleURL.path target:self clippingAddedSelector:@selector(updateMenu)];
                     }
                 });
@@ -1341,6 +1356,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             if ( [pbCount isEqualTo:pbBlockCount] ) {
                 return;
             }
+            // 图片复制被接受后同样置位，保证下次唤起定位到最新条目
+            bezelHasPendingNewClipping = YES;
             [pastePalOperator addImageClippingWithData:data
                                                 hash:hash
                                                  uti:imageType
@@ -1561,15 +1578,12 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)favoriteSelectedClipping
 {
-    // 收藏筛选下 F 不重复添加
-    if ( [pastePalOperator favoritesStoreIsSelected] ) {
-        return;
-    }
     NSInteger storeIndex = [bezelModel storeIndexAtIndex:[bezelModel selectedIndex]];
     if ( storeIndex == NSNotFound ) {
         return;
     }
-    if ( [pastePalOperator saveItemAtIndexToFavorites:(int)storeIndex] ) {
+    // F 键在已收藏/未收藏之间切换；条目始终留在同一历史时间线上
+    if ( [pastePalOperator toggleFavoriteAtIndex:(int)storeIndex] ) {
         [self updateBezel];
         [self updateMenu];
     }
@@ -1598,15 +1612,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     if ( [[bezelModel query] length] == 0 ) {
         [self rememberCurrentBezelSelection];
     }
-    BOOL wantsFavorites = (newFilter == PastePalBezelFilterFavorites);
-    if ( wantsFavorites && ![pastePalOperator favoritesStoreIsSelected] ) {
-        [pastePalOperator switchToFavoritesStore];
-    } else if ( !wantsFavorites && [pastePalOperator favoritesStoreIsSelected] ) {
-        [pastePalOperator restoreStashedStore];
-    }
 
-    // 切换 store 后重新取快照，再应用筛选；各筛选恢复各自的选中记忆
-    [bezelModel reloadWithClippings:[self currentStoreClippings]];
+    // 收藏在唯一历史时间线上过滤，不再切换 store；记住本次筛选并在下次唤起时恢复
+    lastBezelFilter = newFilter;
     [bezelModel setFilter:newFilter];
     [self restoreBezelSelectionForFilter:newFilter];
     [self syncStackPositionWithSelection];
@@ -1741,7 +1749,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
                             image:image
                              text:text
                           details:[self previewDetailsForClipping:clipping]
-                            title:[self previewTitleForClipping:clipping]];
+                            title:[self previewTitleForClipping:clipping]
+                         favorite:[clipping isFavorite]];
     return YES;
 }
 
@@ -1927,7 +1936,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         return;
     }
     [bezel updateWithClippings:[bezelModel filteredClippings]
-                     favorites:[pastePalOperator favoritesClippings]
                  selectedIndex:[bezelModel selectedIndex]
                          query:[bezelModel query]
                         filter:[bezelModel filter]
@@ -1955,25 +1963,40 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)showBezel
 {
-    // 上一次停留在收藏筛选时先回到历史；浮窗每次打开都从干净状态开始
     bezelPasteScheduled = NO;
-    [pastePalOperator restoreStashedStore];
 
     [bezelModel release];
     bezelModel = [[PastePalBezelModel alloc] initWithClippings:[self currentStoreClippings]];
+    // 先恢复上次筛选，再判断新复制内容在该筛选下是否可见
+    [bezelModel setFilter:lastBezelFilter];
 
     [bezelFocusState setSticky:[[NSUserDefaults standardUserDefaults] boolForKey:@"stickyBezel"]];
     [bezelFocusState reset];
     [bezel resetForDisplay];
 
     isBezelDisplayed = YES;
-    // 优先回到上次选中的条目：粘贴某项后下次唤起仍停留该项；
-    // 若该项已被删除或来自收藏 store，再退回「全部」筛选的记忆，最后才是第 1 条
-    if ( ![self selectBezelClippingWithIdentity:lastBezelSelectionIdentity] ) {
-        [self restoreBezelSelectionForFilter:PastePalBezelFilterAll];
-    }
-    if ( [bezelModel count] > 0 && [bezelModel selectedIndex] == NSNotFound ) {
-        [bezelModel setSelectedIndex:0];
+    if ( bezelHasPendingNewClipping ) {
+        bezelHasPendingNewClipping = NO;
+        // 有新复制内容时优先定位最新条目：若当前筛选能看到它（同一对象），
+        // 保留筛选并选中第 1 项；否则（例如停留在图片筛选时复制了文本）
+        // 回到「全部」并选中第 1 项
+        PastePalClipping *latest = [[bezelModel clippings] firstObject];
+        PastePalClipping *firstVisible = [[bezelModel filteredClippings] firstObject];
+        if ( latest != nil && firstVisible == latest ) {
+            [bezelModel setSelectedIndex:0];
+        } else {
+            lastBezelFilter = PastePalBezelFilterAll;
+            [bezelModel setFilter:PastePalBezelFilterAll];
+            [bezelModel setSelectedIndex:0];
+        }
+    } else {
+        // 没有新复制时恢复上次选中项；跨筛选时退回该筛选自己的记忆，最后兜底第 1 条
+        if ( ![self selectBezelClippingWithIdentity:lastBezelSelectionIdentity] ) {
+            [self restoreBezelSelectionForFilter:lastBezelFilter];
+        }
+        if ( [bezelModel count] > 0 && [bezelModel selectedIndex] == NSNotFound ) {
+            [bezelModel setSelectedIndex:0];
+        }
     }
     [self syncStackPositionWithSelection];
     [self refreshBezelFromModel];
@@ -1998,7 +2021,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	[bezel orderOut:nil];
 	[bezel resetForDisplay];
     [bezelFocusState reset];
-    [pastePalOperator restoreStashedStore];
     [bezelModel release];
     bezelModel = nil;
 }
@@ -2096,9 +2118,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 							 PastePalLocalized(@"common.cancel", @"Cancel"), nil,
 							 PastePalLocalized(@"alert.clear.message", @"Do you want to clear all recent clippings?"));
 	
-    // on clear, zap the list and redraw the menu
+    // on clear, zap the non-favorite list and redraw the menu
     if ( choice == NSAlertDefaultReturn ) {
-        [self restoreStashedStoreAndUpdate]; // Only clear the clipping store.  Never the favorites.
+        // 全部清除只删除未收藏条目，收藏必须保留
         [pastePalOperator clearList];
         [self updateMenu];
 		if ( [[NSUserDefaults standardUserDefaults] integerForKey:@"savePreference"] >= 1 ) {

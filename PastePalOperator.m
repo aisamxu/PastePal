@@ -19,8 +19,8 @@
 #endif
 
 @interface PastePalOperator ()
-// 当前历史 store：浏览收藏时 clippingStore 会临时指向 favoritesStore
--(PastePalStore *) historyStore;
+// 从持久化字典还原一条剪贴条目；图片文件缺失时返回 nil，调用方负责释放
+-(PastePalClipping *) newClippingFromSavedDictionary:(NSDictionary *)saved;
 @end
 
 @implementation PastePalOperator {
@@ -33,8 +33,6 @@
 	[[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:
 		[NSNumber numberWithInt:40],
 		@"rememberNum",
-        [NSNumber numberWithInt:40],
-        @"favoritesRememberNum",
 		[NSNumber numberWithInt:1],
 		@"savePreference",
         [NSDictionary dictionary],
@@ -76,7 +74,7 @@
 	[self initializeStoresAndLoadContents];
 
 	// Stack position starts @ 0 by default
-	stackPosition = favoritesStackPosition = stashedStackPosition = 0;
+	stackPosition = 0;
 }
 
 -(PastePalStore*) allocInitPastePalStoreRemembering:(int) remembering
@@ -100,20 +98,7 @@
 		[clippingStore setDisplayLen:displayLength];
 	}
 
-	if ( ! favoritesStore )
-	{
-		favoritesStore = [self allocInitPastePalStoreRemembering:[[NSUserDefaults standardUserDefaults] integerForKey:@"favoritesRememberNum"]];
-		favoritesStore.deleteDelegate = self;
-	}
-	else
-	{
-		[favoritesStore setDisplayNum:displayNum];
-		[favoritesStore setDisplayLen:displayLength];
-	}
-
-	stashedStore = NULL;
-
-	// 图片存储与两个 store 解耦，收藏与历史可共享同一文件
+	// 图片存储与历史 store 解耦，收藏条目与普通历史共用同一份图片文件
 	if ( !imageStore ) {
 		imageStore = [[PastePalImageStore alloc] init];
 	}
@@ -135,7 +120,7 @@
 	issuedRememberResizeWarning = NO;
 }
 
--(int) setRememberNum:(int)newRemember forPrimaryStore:(BOOL) isPrimaryStore
+-(int) setRememberNum:(int)newRemember
 {
 	int oldRemeber = [self rememberNum];
 
@@ -147,7 +132,8 @@
 			newRemember = 40;
 	}
 
-	if ( newRemember < [self jcListCount] &&
+	// 收藏不占条数配额，只有未收藏条目会被修剪，警告判断也只看这部分
+	if ( newRemember < [clippingStore nonFavoriteCount] &&
 		! issuedRememberResizeWarning &&
 		! [[NSUserDefaults standardUserDefaults] boolForKey:@"stifleRememberResizeWarning"]
 		) {
@@ -162,13 +148,8 @@
 		if ( [choice isEqualToString:cancelTitle] ) {
 			// Cancel - Change to prior setting.
 			newRemember = oldRemeber;
-			if ( isPrimaryStore ) {
-				[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithInt:newRemember]
-														 forKey:@"rememberNum"];
-			} else {
-				[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithInt:newRemember]
-														 forKey:@"favoritesRememberNum"];
-			}
+			[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithInt:newRemember]
+													 forKey:@"rememberNum"];
 		} else if ( [choice isEqualToString:dontWarnTitle] ) {
 			// Don't Warn Me Again
 			[[NSUserDefaults standardUserDefaults] setValue:[NSNumber numberWithBool:YES]
@@ -183,52 +164,6 @@
 	[clippingStore setRememberNum:newRemember];
 
 	return newRemember;
-}
-
--(void)toggleToFromFavoritesStore
-{
-    if (NULL != stashedStore)
-        [self restoreStashedStore];
-    else
-        [self switchToFavoritesStore];
-}
-
--(bool)favoritesStoreIsSelected
-{
-    return clippingStore == favoritesStore;
-}
-
--(NSArray *)favoritesClippings
-{
-    if ( ! favoritesStore ) {
-        return [NSArray array];
-    }
-    int count = [favoritesStore jcListCount];
-    if ( count <= 0 ) {
-        return [NSArray array];
-    }
-    return [favoritesStore previousClippings:count containing:nil];
-}
-
--(void)switchToFavoritesStore
-{
-    stashedStore = clippingStore;
-    clippingStore = favoritesStore;
-    stashedStackPosition = stackPosition;
-    stackPosition = favoritesStackPosition;
-}
-
-- (bool)restoreStashedStore
-{
-    if (NULL != stashedStore)
-    {
-        clippingStore = stashedStore;
-        stashedStore = NULL;
-        favoritesStackPosition = stackPosition;
-        stackPosition = stashedStackPosition;
-        return YES;
-    }
-    return NO;
 }
 
 - (NSString*)getPasteFromStackPosition
@@ -281,8 +216,9 @@
         NSString *dateString = [dateFormatterForFilename stringFromDate:currentDate];
 
         // Make a file name
+        // 收藏是条目属性，文件名前缀由条目自身状态决定，不再依赖 store 身份
         NSString *fileName = [NSString stringWithFormat:@"%@%@Clipping %@.txt",
-                              prefix, store == favoritesStore ? @"Favorite " : @"", dateString];
+                              prefix, [[store clippingAtPosition:index] isFavorite] ? @"Favorite " : @"", dateString];
 
         // Make a subdirectory, if doing autosave, to avoid a directory with too many files in it as that can make Finder effectively hang on launch if that directory were the desktop.
         NSString *subdirectoryString = nil;
@@ -365,20 +301,17 @@
 #endif
 }
 
-- (bool)saveFromStackToFavorites
+- (BOOL)toggleFavoriteAtIndex:(int)index
 {
-    return [self saveItemAtIndexToFavorites:stackPosition];
-}
-
-- (bool)saveItemAtIndexToFavorites:(int)index
-{
-    if ( clippingStore != favoritesStore && index >= 0 && index < [clippingStore jcListCount] ) {
-        // 收藏先持有同一对象，再删除历史；clearItemAtIndex 的 sweep 会保留仍被引用的图片文件
-        [favoritesStore addClipping:[clippingStore clippingAtPosition:index] ];
-        [self clearItemAtIndex:index];
-        return YES;
+    if ( index < 0 || index >= [clippingStore jcListCount] ) {
+        return NO;
     }
-    return NO;
+    // 收藏状态直接写在历史条目上；取消收藏不在当下删除，等下次修剪时再按配额处理
+    PastePalClipping *clipping = [clippingStore clippingAtPosition:index];
+    BOOL newFavorite = ![clipping isFavorite];
+    [clippingStore setFavorite:newFavorite atIndex:index];
+    [self actionAfterListModification];
+    return YES;
 }
 
 - (NSString*)getPasteFromIndex:(int) position {
@@ -499,13 +432,6 @@
 	clippingStore.delegate = delegate;
 }
 
--(void)setFavoritesStoreDelegate:(id<PastePalStoreDelegate>) delegate
-{
-	if ( !favoritesStore )
-		[self initializeStores];
-	favoritesStore.delegate = delegate;
-}
-
 -(int)indexOfClipping:(NSString*)contents ofType:(NSString*)type fromApp:(NSString *)appName withAppBundleURL:(NSString *)bundleURL
 {
 	return [clippingStore indexOfClipping:contents
@@ -535,14 +461,6 @@
 		return success;
     }
 	return  NO;
-}
-
--(PastePalStore *) historyStore
-{
-    if ( clippingStore == favoritesStore ) {
-        return stashedStore;
-    }
-    return clippingStore;
 }
 
 -(bool)addImageClippingWithData:(NSData *)data
@@ -584,14 +502,10 @@
         return NO;
     }
 
-    // 始终写入历史 store：浏览收藏时 clippingStore 会指向收藏，不能把新图片塞进收藏
-    PastePalStore *history = [self historyStore];
-    BOOL browsingFavorites = (history != clippingStore);
-
     // 图片强制去重，不受 removeDuplicates 文本偏好影响
     int existingIndex = -1;
-    for ( int i = 0; i < [history jcListCount]; i++ ) {
-        PastePalClipping *existing = [history clippingAtPosition:i];
+    for ( int i = 0; i < [clippingStore jcListCount]; i++ ) {
+        PastePalClipping *existing = [clippingStore clippingAtPosition:i];
         if ( [existing isImage] && [[existing imageHash] isEqualToString:hash] ) {
             existingIndex = i;
             break;
@@ -599,23 +513,16 @@
     }
 
     if ( existingIndex == 0 ) {
-        // 已经是历史栈顶，不重复插入；收藏视图下的选中位置保持不变
-        if ( browsingFavorites ) {
-            stashedStackPosition = 0;
-        } else {
-            stackPosition = 0;
-        }
+        // 已经是历史栈顶，不重复插入
+        stackPosition = 0;
         return NO;
     }
 
     if ( existingIndex > 0 ) {
-        [history clippingMoveToTop:existingIndex];
-        if ( browsingFavorites ) {
-            stashedStackPosition = 0;
-        } else {
-            stackPosition = 0;
-            [selectorTarget performSelector:clippingAddedSelector];
-        }
+        // 同 hash 已存在：移动原对象到栈顶，收藏属性随对象一起保留
+        [clippingStore clippingMoveToTop:existingIndex];
+        stackPosition = 0;
+        [selectorTarget performSelector:clippingAddedSelector];
         [self actionAfterListModification];
         return YES;
     }
@@ -636,16 +543,11 @@
                                                        appLocalizedName:appName
                                                           appBundleURL:bundleURL
                                                               timestamp:[[NSDate date] timeIntervalSince1970]];
-    [history addClipping:clipping];
+    [clippingStore addClipping:clipping];
     [clipping release];
 
-    if ( browsingFavorites ) {
-        // 历史在后台更新，收藏视图的选中位置不要被改动
-        stashedStackPosition = 0;
-    } else {
-        stackPosition = 0;
-        [selectorTarget performSelector:clippingAddedSelector];
-    }
+    stackPosition = 0;
+    [selectorTarget performSelector:clippingAddedSelector];
     [self actionAfterListModification];
     // 条数窗口可能在 addClipping 时淘汰了图片，这里统一做容量检查和孤儿清扫
     [self enforceImageHistoryLimit];
@@ -671,8 +573,7 @@
 
 -(void)enforceImageHistoryLimit
 {
-    PastePalStore *history = [self historyStore];
-    if ( !history ) {
+    if ( !clippingStore ) {
         return;
     }
     if ( !imageStore ) {
@@ -684,11 +585,11 @@
         maxBytes = 524288000;
     }
 
-    // 只统计历史中的图片；收藏不参与总容量淘汰
+    // 只统计未收藏图片；收藏是历史属性，不参与总容量淘汰
     NSInteger totalBytes = 0;
-    for ( int i = 0; i < [history jcListCount]; i++ ) {
-        PastePalClipping *clipping = [history clippingAtPosition:i];
-        if ( [clipping isImage] ) {
+    for ( int i = 0; i < [clippingStore jcListCount]; i++ ) {
+        PastePalClipping *clipping = [clippingStore clippingAtPosition:i];
+        if ( [clipping isImage] && ![clipping isFavorite] ) {
             totalBytes += [clipping imageByteSize];
         }
     }
@@ -696,16 +597,17 @@
         return;
     }
 
-    // 从最旧的条目开始淘汰，保持与条数滚动窗口一致的“旧先出”语义
+    // 从最旧的条目开始淘汰，保持与条数滚动窗口一致的“旧先出”语义；
+    // 收藏图片跳过，避免容量压力把收藏内容挤掉
     BOOL didRemove = NO;
     BOOL previousInhibit = inhibitAutosaveClippings;
     inhibitAutosaveClippings = YES;
-    int index = [history jcListCount] - 1;
+    int index = [clippingStore jcListCount] - 1;
     while ( totalBytes > maxBytes && index >= 0 ) {
-        PastePalClipping *clipping = [history clippingAtPosition:index];
-        if ( [clipping isImage] ) {
+        PastePalClipping *clipping = [clippingStore clippingAtPosition:index];
+        if ( [clipping isImage] && ![clipping isFavorite] ) {
             totalBytes -= [clipping imageByteSize];
-            [history clearItem:index];
+            [clippingStore clearItem:index];
             didRemove = YES;
         }
         index--;
@@ -723,24 +625,15 @@
         return;
     }
     // store 尚未初始化时不能清扫，否则会把所有旧图片当成孤儿
-    if ( !favoritesStore && ![self historyStore] ) {
+    if ( !clippingStore ) {
         return;
     }
-    // 收集历史和收藏仍在引用的 hash，其他图片文件视为孤儿
+    // 收集唯一历史 store 中仍被引用的 hash，其他图片文件视为孤儿
     NSMutableSet *referencedHashes = [NSMutableSet set];
-    NSMutableArray *stores = [NSMutableArray array];
-    if ( favoritesStore ) {
-        [stores addObject:favoritesStore];
-    }
-    if ( [self historyStore] && [self historyStore] != favoritesStore ) {
-        [stores addObject:[self historyStore]];
-    }
-    for ( PastePalStore *store in stores ) {
-        for ( int i = 0; i < [store jcListCount]; i++ ) {
-            PastePalClipping *clipping = [store clippingAtPosition:i];
-            if ( [clipping isImage] && [[clipping imageHash] length] > 0 ) {
-                [referencedHashes addObject:[clipping imageHash]];
-            }
+    for ( int i = 0; i < [clippingStore jcListCount]; i++ ) {
+        PastePalClipping *clipping = [clippingStore clippingAtPosition:i];
+        if ( [clipping isImage] && [[clipping imageHash] length] > 0 ) {
+            [referencedHashes addObject:[clipping imageHash]];
         }
     }
     // 所有写入和清扫都在主线程串行执行，无需保护期：Clear 后文件应立即删除
@@ -762,15 +655,15 @@
 }
 
 - (void)willDeleteClippingFromStore:(id)store AtIndex:(int)index {
-	// 图片没有可恢复的文本；文件是否删除由 sweep 根据两个 store 的引用决定
+	// 图片没有可恢复的文本；文件是否删除由 sweep 根据剩余条目的引用决定
 	PastePalClipping *clipping = [(PastePalStore *)store clippingAtPosition:index];
 	if ([clipping isImage]) {
 		return;
 	}
+	// 是否自动保存遗忘内容，按条目自身的收藏状态选择对应的偏好
+	NSString *preferenceKey = [clipping isFavorite] ? @"saveForgottenFavorites" : @"saveForgottenClippings";
 	if ( (!inhibitAutosaveClippings) // Avoid saving things that the user explicitly deletes.
-		&& ( store == favoritesStore
-		? [[[NSUserDefaults standardUserDefaults] valueForKey:@"saveForgottenFavorites"] boolValue]
-		: [[[NSUserDefaults standardUserDefaults] valueForKey:@"saveForgottenClippings"] boolValue] ) )
+		&& [[[NSUserDefaults standardUserDefaults] valueForKey:preferenceKey] boolValue] )
 	{
 		// clipping is being removed, so save it before it gets lost.
 		// Set to last item, save, and restore position.
@@ -881,9 +774,10 @@
 
 -(void)clearList
 {
-    [clippingStore clearList];
+    // 全部清除只删除未收藏条目；收藏作为历史属性必须保留
+    [clippingStore clearNonFavorites];
     [self actionAfterListModification];
-    // Clear 同时清除历史中的文本和图片，并删除不再被收藏引用的图片文件
+    // 收藏条目仍引用其图片文件，sweep 会保留这些 hash
     [self sweepUnreferencedImages];
 }
 
@@ -912,77 +806,113 @@
     }
 }
 
--(bool) loadEngineFrom:(NSDictionary*)loadDict key:(NSString*)listKey into:(PastePalStore*)store
+// 从持久化字典还原一条剪贴条目；图片文件缺失时返回 nil，调用方负责释放
+-(PastePalClipping *) newClippingFromSavedDictionary:(NSDictionary *)saved
 {
-	NSArray *savedJCList = [loadDict objectForKey:listKey];
-	if ( [savedJCList isKindOfClass:[NSArray class]] ) {
-		// There's probably a nicer way to prevent the range from going out of bounds, but this works.
-		int rangeCap = [savedJCList count] < [store rememberNum] ? [savedJCList count] : [store rememberNum];
-		NSRange loadRange = NSMakeRange(0, rangeCap);
-		NSArray *toBeRestoredClips = [[[savedJCList subarrayWithRange:loadRange] reverseObjectEnumerator] allObjects];
-		if ( !imageStore ) {
-			imageStore = [[PastePalImageStore alloc] init];
+	if ( ![saved isKindOfClass:[NSDictionary class]] ) {
+		return nil;
+	}
+	// 0.8 起图片条目只保存元数据，二进制在 Images 目录
+	if ( [[saved objectForKey:@"Kind"] isEqualToString:@"image"] ) {
+		NSString *hash = [saved objectForKey:@"ImageHash"];
+		NSString *file = [saved objectForKey:@"ImageFile"];
+		NSString *uti = [saved objectForKey:@"ImageUTI"];
+		// 文件被外部删除时跳过坏条目，不能让界面出现空白图片
+		if ( [hash length] == 0 || [file length] == 0 || ![imageStore fileExistsForImageFile:file] ) {
+			DLog(@"Skipping image clipping with missing file: %@", file);
+			return nil;
 		}
-		for( NSDictionary *aSavedClipping in toBeRestoredClips) {
-			// 0.8 起图片条目只保存元数据，二进制在 Images 目录
-			if ( [[aSavedClipping objectForKey:@"Kind"] isEqualToString:@"image"] ) {
-				NSString *hash = [aSavedClipping objectForKey:@"ImageHash"];
-				NSString *file = [aSavedClipping objectForKey:@"ImageFile"];
-				NSString *uti = [aSavedClipping objectForKey:@"ImageUTI"];
-				// 文件被外部删除时跳过坏条目，不能让界面出现空白图片
-				if ( [hash length] == 0 || [file length] == 0 || ![imageStore fileExistsForImageFile:file] ) {
-					DLog(@"Skipping image clipping with missing file: %@", file);
-					continue;
-				}
-				NSString *displayString = [aSavedClipping objectForKey:@"Contents"];
-				if ( [displayString length] == 0 ) {
-					displayString = [PastePalClipping imageDisplayStringForUTI:uti
-					                                              pixelWidth:[[aSavedClipping objectForKey:@"PixelWidth"] intValue]
-					                                             pixelHeight:[[aSavedClipping objectForKey:@"PixelHeight"] intValue]
-					                                                byteSize:[[aSavedClipping objectForKey:@"ByteSize"] longLongValue]];
-				}
-				PastePalClipping *clipping = [[PastePalClipping alloc] initWithImageHash:hash
-				                                                                file:file
-				                                                                 uti:uti
-				                                                          pixelWidth:[[aSavedClipping objectForKey:@"PixelWidth"] intValue]
-				                                                         pixelHeight:[[aSavedClipping objectForKey:@"PixelHeight"] intValue]
-				                                                            byteSize:[[aSavedClipping objectForKey:@"ByteSize"] longLongValue]
-				                                                       displayString:displayString
-				                                                   appLocalizedName:[aSavedClipping objectForKey:@"AppLocalizedName"]
-				                                                      appBundleURL:[aSavedClipping objectForKey:@"AppBundleURL"]
-				                                                          timestamp:[[aSavedClipping objectForKey:@"Timestamp"] integerValue]];
-				[store addClipping:clipping];
-				[clipping release];
-				continue;
-			}
-			[store addClipping:[aSavedClipping objectForKey:@"Contents"]
-							  ofType:[aSavedClipping objectForKey:@"Type"]
-				fromAppLocalizedName:[aSavedClipping objectForKey:@"AppLocalizedName"]
-					fromAppBundleURL:[aSavedClipping objectForKey:@"AppBundleURL"]
-						 atTimestamp:[[aSavedClipping objectForKey:@"Timestamp"] integerValue]];
+		NSString *displayString = [saved objectForKey:@"Contents"];
+		if ( [displayString length] == 0 ) {
+			displayString = [PastePalClipping imageDisplayStringForUTI:uti
+			                                              pixelWidth:[[saved objectForKey:@"PixelWidth"] intValue]
+			                                             pixelHeight:[[saved objectForKey:@"PixelHeight"] intValue]
+			                                                byteSize:[[saved objectForKey:@"ByteSize"] longLongValue]];
 		}
-		return YES;
-	} else DLog(@"Not array");
-	return NO;
+		return [[PastePalClipping alloc] initWithImageHash:hash
+		                                              file:file
+		                                               uti:uti
+		                                        pixelWidth:[[saved objectForKey:@"PixelWidth"] intValue]
+		                                       pixelHeight:[[saved objectForKey:@"PixelHeight"] intValue]
+		                                          byteSize:[[saved objectForKey:@"ByteSize"] longLongValue]
+		                                     displayString:displayString
+		                                 appLocalizedName:[saved objectForKey:@"AppLocalizedName"]
+		                                    appBundleURL:[saved objectForKey:@"AppBundleURL"]
+		                                        timestamp:[[saved objectForKey:@"Timestamp"] integerValue]];
+	}
+
+	NSString *contents = [saved objectForKey:@"Contents"];
+	if ( ![contents isKindOfClass:[NSString class]] || [contents length] == 0 ) {
+		return nil;
+	}
+	NSString *type = [saved objectForKey:@"Type"];
+	return [[PastePalClipping alloc] initWithContents:contents
+	                                         withType:(type ? type : @"")
+	                                withDisplayLength:[clippingStore displayLen]
+	                             withAppLocalizedName:[saved objectForKey:@"AppLocalizedName"]
+	                                 withAppBundleURL:[saved objectForKey:@"AppBundleURL"]
+	                                    withTimestamp:[[saved objectForKey:@"Timestamp"] integerValue]];
 }
 
 -(bool) loadEngineFromPList
 {
 	NSDictionary *loadDict = [[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"store"] copy];
 
-	if ( loadDict != nil ) {
-		bool success = NO;
-		success |= [self loadEngineFrom:loadDict key:@"jcList" into:clippingStore];
-		success |= [self loadEngineFrom:loadDict key:@"favoritesList" into:favoritesStore];
-		[loadDict release];
-		// 启动时先按当前容量上限收敛历史，再清理没有被任何 store 引用的旧文件
-		if ( favoritesStore || [self historyStore] ) {
-			[self enforceImageHistoryLimit];
-			[self sweepUnreferencedImages];
-		}
-		return success;
+	if ( loadDict == nil ) {
+		return NO;
 	}
-	return NO;
+	if ( !imageStore ) {
+		imageStore = [[PastePalImageStore alloc] init];
+	}
+
+	bool success = NO;
+
+	// jcList 持久化顺序为新→旧；反向插入 index 0，最终仍保持新→旧
+	NSArray *savedJCList = [loadDict objectForKey:@"jcList"];
+	if ( [savedJCList isKindOfClass:[NSArray class]] ) {
+		success = YES;
+		for ( NSDictionary *saved in [savedJCList reverseObjectEnumerator] ) {
+			PastePalClipping *clipping = [self newClippingFromSavedDictionary:saved];
+			if ( !clipping ) {
+				continue;
+			}
+			// 0.9 每项可带 Favorite；0.8 的 jcList 没有该键，默认为未收藏
+			[clipping setFavorite:[[saved objectForKey:@"Favorite"] boolValue]];
+			[clippingStore addClipping:clipping];
+			[clipping release];
+		}
+	}
+
+	// 0.8 → 0.9 迁移：旧版本收藏存在独立的 favoritesList 中。
+	// 按内容去重后合并到唯一历史：已有条目只补收藏标记，缺失条目追加到尾部，
+	// 这样收藏之间的新→旧顺序不变，也不会因复制历史与收藏重复产生两份条目。
+	NSArray *savedFavorites = [loadDict objectForKey:@"favoritesList"];
+	if ( [savedFavorites isKindOfClass:[NSArray class]] ) {
+		success = YES;
+		for ( NSDictionary *saved in savedFavorites ) {
+			PastePalClipping *favorite = [self newClippingFromSavedDictionary:saved];
+			if ( !favorite ) {
+				continue;
+			}
+			[favorite setFavorite:YES];
+			int existingIndex = [clippingStore indexOfClipping:favorite];
+			if ( existingIndex >= 0 ) {
+				[clippingStore setFavorite:YES atIndex:existingIndex];
+			} else {
+				[clippingStore insertClipping:favorite atIndex:[clippingStore jcListCount]];
+			}
+			[favorite release];
+		}
+	}
+
+	[loadDict release];
+
+	if ( success ) {
+		// 启动时先按当前容量上限收敛历史，再清理没有被任何条目引用的旧文件
+		[self enforceImageHistoryLimit];
+		[self sweepUnreferencedImages];
+	}
+	return success;
 }
 
 -(bool)setStackPositionToOneLessRecent
@@ -1045,6 +975,11 @@
             [dict setObject:[NSNumber numberWithLongLong:[clipping imageByteSize]] forKey:@"ByteSize"];
         }
 
+        // 0.9：收藏是条目属性，只有收藏项写 Favorite，未收藏项保持字典精简
+        if ( [clipping isFavorite] ) {
+            [dict setObject:[NSNumber numberWithBool:YES] forKey:@"Favorite"];
+        }
+
         NSString *val = [clipping appLocalizedName];
         if ( nil != val )
             [dict setObject:val forKey:@"AppLocalizedName"];
@@ -1065,22 +1000,19 @@
 
 -(void) saveEngine {
 	// saveEngine saves to NSUserDefaults.  If there have been no modifications, just skip this to avoid busy activity for any observers.
-	if ( !([clippingStore modifiedSinceLastSaveStore]
-		   || [favoritesStore modifiedSinceLastSaveStore]) )
+	if ( ![clippingStore modifiedSinceLastSaveStore] )
 		return;
 
     NSMutableDictionary *saveDict;
     saveDict = [NSMutableDictionary dictionaryWithCapacity:3];
-    [saveDict setObject:@"0.8" forKey:@"version"];
+    // 0.9：单个 jcList + 每项可选 Favorite，不再写 favoritesList/favoritesRememberNum
+    [saveDict setObject:@"0.9" forKey:@"version"];
     [saveDict setObject:[NSNumber numberWithInt:[[NSUserDefaults standardUserDefaults] integerForKey:@"rememberNum"]]
                  forKey:@"rememberNum"];
-    [saveDict setObject:[NSNumber numberWithInt:[[NSUserDefaults standardUserDefaults] integerForKey:@"favoritesRememberNum"]]
-                 forKey:@"favoritesRememberNum"];
 
 	[saveTarget performSelector:saveSelector withObject:saveDict];
 
     [self saveStore:clippingStore toKey:@"jcList" onDict:saveDict];
-    [self saveStore:favoritesStore toKey:@"favoritesList" onDict:saveDict];
 
     [[NSUserDefaults standardUserDefaults] setObject:saveDict forKey:@"store"];
     [[NSUserDefaults standardUserDefaults] synchronize];

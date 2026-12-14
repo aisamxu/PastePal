@@ -18,18 +18,25 @@ AppKit.
 - Live search plus All, Text, Images, Links, and Favorites filters, switchable
   with the Left and Right arrow keys
 - Per-filter selection memory: reopening the bezel returns to the item you last
-  picked, and each filter restores its own last selection
+  picked, each filter restores its own last selection, and the bezel reopens on
+  the last filter you used
+- A newly copied clipping is selected the next time the bezel opens, even when
+  the last filter would hide it (the bezel then falls back to All)
+- Sticky bezel (no Command key needed once open) is on by default
 - Optional wraparound navigation with Up/Down (first and last items adjacent)
-- Image rows sized by aspect ratio, with dimensions, format, and size beneath
-  each image, plus a side preview of images, text, and links with source and
-  paste/favorite/delete actions
-- Favorites, merge, delete, and clear
+- Image rows with a thumbnail on the left and two right-aligned lines of
+  information: pixel dimensions, then format and byte size; a side preview of
+  images, text, and links with source and paste/favorite/delete actions
+- Favorites are a flag on a history clipping rather than separate storage:
+  `F` toggles it, the Favorites filter shows flagged entries, and Clear keeps
+  them
 - English and Simplified Chinese interfaces with an in-app language switch
   (PastePal restarts to apply the change)
 - Image deduplication by SHA-256: copying the same image again moves it to the top
 - One sliding-window limit for text and images (`rememberNum`, 40 by default)
 - Configurable image storage cap (500 MB by default) and a 50 MB per-image limit
-- Favorites are never removed automatically
+- Favorites are never removed automatically and do not count against
+  `rememberNum` or the image storage cap
 - Fully local: no iCloud/CloudKit, no network sync, no analytics
 
 ## Requirements
@@ -78,15 +85,16 @@ Then turn the PastePal login item off and on again in System Settings.
 - Copy normally. PastePal records text and images in the background.
 - Press Shift-Command-V to open the bezel. It reopens at the clipping you
   selected or pasted last. Use Up/Down (or `j`/`k`) to browse, Left/Right to
-  switch filters, Return to paste, Space to preview the selected clipping, `F` to move the
-  selection to favorites, Backspace to delete it, and Esc to clear the search
-  or close.
+  switch filters, Return to paste, Space to preview the selected clipping, `F` to
+  toggle favorite on the selection, Backspace to delete it, and Esc to clear the
+  search or close. After a new copy arrives, the next bezel opens on the newest
+  clipping.
 - Click a filter or type in the search field to narrow the list. Command-1
   through Command-9 (Command-0 for the tenth row) paste the corresponding
   visible row directly.
-- Press `/` (or the configured focus-search shortcut) to jump into the search
-  field. Search ignores case and matches text, image descriptions, and source
-  app names.
+- Press `/` (or the configured focus-search shortcut in Preferences > Hotkeys)
+  to jump into the search field. Search ignores case and matches text, image
+  descriptions, and source app names.
 - Press Command-, or choose Preferences from the menu for settings, including
   the interface language (Follow System, Simplified Chinese, or English).
 - The menu-bar menu lists recent clippings. Option-click the menu-bar icon to
@@ -98,15 +106,16 @@ Then turn the PastePal login item off and on again in System Settings.
 PastePal captures clipboard images as PNG, TIFF, JPEG, or HEIC. When a copy
 contains both text and an image, the text is recorded instead.
 
-- Images follow the same `rememberNum` sliding window as text.
+- Images follow the same `rememberNum` sliding window as text, except that
+  favorited entries do not count toward the limit.
 - Duplicate images are detected by SHA-256 and moved to the top instead of
-  being stored twice.
+  being stored twice; the favorite flag is kept.
 - The image storage limit (Preferences > General) defaults to 500 MB. When it
   is exceeded, the oldest images that are not favorites are removed until the
   limit is met.
 - A single image larger than 50 MB is skipped.
-- Clearing history deletes image files that are no longer referenced by
-  history or favorites.
+- Clearing history removes unfavorited entries and deletes image files that are
+  no longer referenced; favorited entries and their image files stay.
 - Favorites are exempt from automatic cleanup, so actual disk usage can exceed
   the configured limit.
 - Images do not expire based on age.

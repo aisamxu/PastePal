@@ -60,7 +60,11 @@
 
 - (void)testFilterByKindAndLinks
 {
-    PastePalBezelModel *model = [[[PastePalBezelModel alloc] initWithClippings:[self sampleClippings]] autorelease];
+    NSArray *sample = [self sampleClippings];
+    // 收藏是条目属性：只把链接和图片标记为收藏
+    [[sample objectAtIndex:0] setFavorite:YES];
+    [[sample objectAtIndex:2] setFavorite:YES];
+    PastePalBezelModel *model = [[[PastePalBezelModel alloc] initWithClippings:sample] autorelease];
 
     [model setFilter:PastePalBezelFilterText];
     XCTAssertEqual([model count], 4);
@@ -74,9 +78,12 @@
     XCTAssertEqual([model count], 1);
     XCTAssertEqualObjects([[model clippingAtIndex:0] contents], @"https://example.com/path");
 
+    // 收藏筛选直接在唯一时间线上按 isFavorite 过滤
     [model setFilter:PastePalBezelFilterFavorites];
-    // 收藏由 AppController 切换 store，模型本身不做额外筛选
-    XCTAssertEqual([model count], 5);
+    XCTAssertEqual([model count], 2);
+    XCTAssertTrue([[model clippingAtIndex:0] isFavorite]);
+    XCTAssertTrue([[model clippingAtIndex:1] isFavorite]);
+    XCTAssertTrue([[model clippingAtIndex:1] isImage]);
 }
 
 - (void)testSearchMatchesContentsAndAppNameCaseInsensitively

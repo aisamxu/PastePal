@@ -37,6 +37,7 @@
     imagePixelWidth = 0;
     imagePixelHeight = 0;
     imageByteSize = 0;
+    clipFavorite = NO;
 
     [self setContents:contents setDisplayLength:displayLength];
     [self setType:type];
@@ -74,6 +75,7 @@
         imagePixelWidth = pixelWidth;
         imagePixelHeight = pixelHeight;
         imageByteSize = byteSize;
+        clipFavorite = NO;
         [self setAppLocalizedName:localizedName];
         [self setAppBundleURL:bundleURL];
         [self setTimestamp:timestamp];
@@ -208,6 +210,16 @@
 -(void) setHasName:(BOOL)newHasName
 {
         clipHasName = newHasName;
+}
+
+-(BOOL) isFavorite
+{
+    return clipFavorite;
+}
+
+-(void) setFavorite:(BOOL)newFavorite
+{
+    clipFavorite = newFavorite;
 }
 
 -(void) resetDisplayString

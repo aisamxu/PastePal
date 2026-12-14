@@ -11,6 +11,10 @@
 #import "PastePalStore.h"
 #import "PastePalClipping.h"
 
+@interface PastePalStore ()
+-(void) trimNonFavoritesToLimitPreservingClipping:(PastePalClipping *)insertedClipping;
+@end
+
 @implementation PastePalStore
 
 -(id) init
@@ -105,9 +109,12 @@
 	[self delegateBeginUpdates];
 
 	int moveFromIndex = -1;
+	BOOL movedFavorite = NO;
 	if ([jcList containsObject:clipping] && [self removeDuplicates]) {
 		moveFromIndex = (int)[jcList indexOfObject:clipping];
-        [jcList removeObject:clipping];
+		// 复制已收藏的文本时，去重移动必须保留原条目的收藏标记
+		movedFavorite = [[jcList objectAtIndex:moveFromIndex] isFavorite];
+        [jcList removeObjectAtIndex:moveFromIndex];
     }
 
     // Push it onto our recent clippings stack
@@ -120,19 +127,38 @@
 		index = [jcList count];
 		[jcList addObject:clipping];
 	}
+	if (movedFavorite) {
+		[clipping setFavorite:YES];
+	}
 	if ( moveFromIndex >= 0 )
 		[self delegateMoveClippingAtIndex:moveFromIndex toIndex:index];
 	else
 		[self delegateInsertClippingAtIndex:index];
 
-	// Delete clippings older than jcRememberNum
-	while ( [jcList count] > jcRememberNum ) {
-		[self delegateWillDeleteClippingAtIndex:jcRememberNum];
-		[jcList removeObjectAtIndex:jcRememberNum];
-		[self delegateDeleteClippingAtIndex:(jcRememberNum-1)]; // -1 for before-add indexing
-	}
+	// rememberNum 只约束未收藏条目；收藏永不因条数窗口被删除
+	[self trimNonFavoritesToLimitPreservingClipping:clipping];
 
 	[self delegateEndUpdates];
+}
+
+// 从最旧（数组尾部）开始删除未收藏条目，直到未收藏数量回到 rememberNum。
+// insertedClipping 是本次刚插入的对象：即使它是未收藏条目也不删除，保证新复制内容留在栈顶。
+-(void) trimNonFavoritesToLimitPreservingClipping:(PastePalClipping *)insertedClipping
+{
+	int excess = [self nonFavoriteCount] - jcRememberNum;
+	if (excess <= 0) {
+		return;
+	}
+	for (int i = (int)[jcList count] - 1; i >= 0 && excess > 0; i--) {
+		PastePalClipping *candidate = [jcList objectAtIndex:i];
+		if (candidate == insertedClipping || [candidate isFavorite]) {
+			continue;
+		}
+		[self delegateWillDeleteClippingAtIndex:i];
+		[jcList removeObjectAtIndex:i];
+		[self delegateDeleteClippingAtIndex:i];
+		excess--;
+	}
 }
 
 -(void) addClipping:(NSString *)clipping ofType:(NSString *)type withPBCount:(int *)pbCount
@@ -158,11 +184,42 @@
     [self delegateEndUpdates];
 }
 
+// 全部清除只删除未收藏条目；收藏是历史属性，不能被“全部清除”误删
+-(void) clearNonFavorites {
+    [self delegateBeginUpdates];
+
+    // 从尾部往前删，前面的下标不会因数组缩短而移动
+    for (int i = (int)[jcList count] - 1; i >= 0; i--) {
+        if ([[jcList objectAtIndex:i] isFavorite]) {
+            continue;
+        }
+        [self delegateWillDeleteClippingAtIndex:i];
+        [jcList removeObjectAtIndex:i];
+        [self delegateDeleteClippingAtIndex:i];
+    }
+
+    [self delegateEndUpdates];
+}
+
+-(void) setFavorite:(BOOL)favorite atIndex:(int)index
+{
+    if (index < 0 || index >= (int)[jcList count]) {
+        return;
+    }
+    PastePalClipping *clipping = [jcList objectAtIndex:index];
+    if ([clipping isFavorite] == favorite) {
+        return;
+    }
+    [clipping setFavorite:favorite];
+    // 触发 modifiedSinceLastSaveStore，并让浮窗/菜单在下一轮刷新
+    [self delegateReloadClippingAtIndex:index];
+}
+
 -(void) mergeList {
-    // 只合并文本条目，图片没有可拼接的文本内容
+    // 只合并未收藏的文本条目；图片没有可拼接的文本内容，收藏内容也不应重复并入新条目
     NSMutableArray *texts = [[NSMutableArray alloc] init];
     for (PastePalClipping *clipping in [[jcList reverseObjectEnumerator] allObjects]) {
-        if (![clipping isImage]) {
+        if (![clipping isImage] && ![clipping isFavorite]) {
             [texts addObject:[clipping contents]];
         }
     }
@@ -209,13 +266,19 @@
     if ( nowRemembering  > 0 ) {
         jcRememberNum = nowRemembering;
 
-		if ( [jcList count] > jcRememberNum ) {
+		// 调整上限时同样只修剪未收藏条目，收藏不占条数配额
+		int excess = [self nonFavoriteCount] - jcRememberNum;
+		if ( excess > 0 ) {
 			[self delegateBeginUpdates];
 
-			while ( [jcList count] > jcRememberNum ) {
-				[self delegateWillDeleteClippingAtIndex:jcRememberNum];
-				[jcList removeObjectAtIndex:jcRememberNum];
-				[self delegateDeleteClippingAtIndex:jcRememberNum];
+			for (int i = (int)[jcList count] - 1; i >= 0 && excess > 0; i--) {
+				if ([[jcList objectAtIndex:i] isFavorite]) {
+					continue;
+				}
+				[self delegateWillDeleteClippingAtIndex:i];
+				[jcList removeObjectAtIndex:i];
+				[self delegateDeleteClippingAtIndex:i];
+				excess--;
 			}
 			[self delegateEndUpdates];
 		}
@@ -286,6 +349,17 @@
 -(int) jcListCount
 {
     return [jcList count];
+}
+
+-(int) nonFavoriteCount
+{
+    int count = 0;
+    for (PastePalClipping *clipping in jcList) {
+        if (![clipping isFavorite]) {
+            count++;
+        }
+    }
+    return count;
 }
 
 -(bool) modifiedSinceLastSaveStore

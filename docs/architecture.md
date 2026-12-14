@@ -44,27 +44,26 @@ next poll is suppressed so PastePal does not re-record its own paste.
 - Image: `imageHash` (SHA-256 hex), `imageFile` (file name on disk),
   `imageUTI`, pixel dimensions, and byte size. `contents` holds a human-readable
   display string such as `Image 1920×1080 · PNG · 1.2 MB`.
+- `favorite`: whether the clipping is favorited. It is a flag on the history
+  entry, not a separate store.
 
 Equality is kind-aware: text clippings compare `contents`, while image clippings
 compare `imageHash`. This prevents two different images with the same placeholder
-text from being deduplicated.
+text from being deduplicated; the favorite flag deliberately does not take part
+in equality.
 
-## History stores
+## History store
 
 `PastePalStore` is an array of clippings ordered newest first. Insertion always
-happens at index 0; when the array grows beyond `rememberNum`, the oldest entry
-is deleted. That sliding window is shared by text and images.
+happens at index 0. A single `clippingStore` holds the whole history; there is no
+favorites store and no temporary store switching.
 
-There are two stores:
-
-- The main history (`clippingStore`).
-- The favorites store (`favoritesStore`).
-
-When the user browses favorites, `PastePalOperator` temporarily points
-`clippingStore` at the favorites store and keeps the previous store in
-`stashedStore`. New clipboard captures are still written to the history store
-via the operator's internal `historyStore` accessor. `mergeList` only merges
-text entries.
+The `rememberNum` sliding window counts only unfavorited entries: when the
+non-favorite count exceeds `rememberNum`, the oldest unfavorited clipping is
+deleted, so the total history can be larger than `rememberNum`. Favorites are
+never evicted automatically, and `clearNonFavorites` (used by the menu's Clear
+action) deletes only unfavorited entries. `mergeList` merges only unfavorited
+text clippings into one entry.
 
 ## Image storage
 
@@ -90,37 +89,47 @@ Image binaries are never written to `NSUserDefaults`.
 
 - Image deduplication is mandatory and independent of the text
   `removeDuplicates` preference. If the hash already exists in history, the
-  existing entry is moved to the top.
-- If the hash exists only in favorites, a new history entry is created and
-  shares the same file.
+  existing entry is moved to the top and its favorite flag is kept.
 - The unified `rememberNum` window can evict images when text is inserted; every
-  operator-level insertion therefore runs a mark-and-sweep afterwards.
+  operator-level insertion therefore runs a mark-and-sweep afterwards. The
+  window counts only unfavorited entries, so a favorite image cannot be evicted
+  by inserting history items.
 - A separate byte cap (`imageHistoryMaxBytes`, default 500 MB) counts only
-  images in the history. When exceeded, the oldest non-favorite images are
-  removed until the total fits.
+  unfavorited images. When exceeded, the oldest non-favorite images are removed
+  until the total fits; favorites do not count toward the cap.
 - `imageMaxItemBytes` (default 50 MB) causes oversized clipboard images to be
   skipped before they are written to disk.
-- Mark-and-sweep collects hashes from both history and favorites and deletes
+- Mark-and-sweep collects hashes from the single history store and deletes
   image files that are not referenced. Because all writes and sweeps run
-  serially on the main thread, no grace period is needed. Favorites protect
-  their files from deletion.
+  serially on the main thread, no grace period is needed. Favorites therefore
+  protect their files from deletion.
 - There is no time-based expiration.
 
 ## Persistence
 
 History is stored in `NSUserDefaults` under the `store` key as a hand-written
-dictionary, as in Flycut. PastePal writes format version `0.8`:
+dictionary, as in Flycut. PastePal writes format version `0.9`:
 
-- `version`, `rememberNum`, `favoritesRememberNum`
-- `jcList` and `favoritesList`: arrays of clipping dictionaries
+- `version`, `rememberNum`
+- `jcList`: one array of clipping dictionaries, newest first
 - Text entries: `Contents`, `Type`, `Position`, `AppLocalizedName`,
   `AppBundleURL`, `Timestamp`
 - Image entries additionally: `Kind = image`, `ImageHash`, `ImageFile`,
   `ImageUTI`, `PixelWidth`, `PixelHeight`, `ByteSize`
+- Favorited entries only: `Favorite = YES`; unfavorited entries omit the key so
+  the dictionary stays small
 
 On load, an image entry whose file is missing is skipped instead of producing an
 empty history item. After loading, the capacity limit is enforced and
 unreferenced files are swept.
+
+Version `0.8` data used two arrays, `jcList` (history) and `favoritesList`, plus
+`favoritesRememberNum`. On the first load of 0.8 data, each `favoritesList`
+entry is marked favorite and merged into `jcList` by content identity (text
+`Contents`, image `ImageHash`): an entry already in history only gains the flag,
+and a missing entry is appended at the oldest end. The next save writes 0.9, so
+`favoritesList` and `favoritesRememberNum` disappear. Earlier text-only data
+(0.7) remains readable through the same parsing path.
 
 ## Pasteboard output
 
@@ -139,7 +148,10 @@ Text pasteboard output is unchanged from Flycut.
 - The menu lists recent clippings with a 32-pixel thumbnail for image entries.
 - The image storage limit and the language menu are edited in
   Preferences > General. Their rows are added programmatically so the existing
-  XIB does not need a risky structural change.
+  XIB does not need a risky structural change. The General tab no longer has a
+  separate favorites-count setting: favorites do not count toward any limit.
+- The focus-search shortcut lives on the Hotkeys tab, next to the main hotkey;
+  it is added programmatically below the existing Main Hotkey row.
 
 ## Bezel window
 
@@ -161,8 +173,8 @@ effect material switches between `NSVisualEffectMaterialDark` and
 gradient.
 
 The same Appearance tab also holds the bezel behavior settings: long-text
-truncation, row density, source icons, auto-scrolling, and the focus-search
-shortcut. There is no separate Bezel tab.
+truncation, row density, source icons, and auto-scrolling. There is no separate
+Bezel tab. The focus-search shortcut moved to the Hotkeys tab.
 
 `bezelAlpha` drives both background layers. The gradient's opacity is
 `0.97 * alpha^0.4`, and the vibrancy view fades below 0.25
@@ -210,10 +222,13 @@ pass. Hidden pool rows stay in the document view until a later rebuild needs
 them again. Image-grid cards use the same pooling through a separate pool.
 Text rows show an index, an optional source-app icon, a primary line, and a
 secondary line with the source app, kind (Text/Link), and byte size. Image
-rows show the image description on the primary line, format and size on the
-secondary line, and a 60 × 36 thumbnail before the timestamp. A favorite star
-appears under the timestamp. Multi-line text ends the first line with an
-ellipsis so it is clear that more content follows.
+rows put a 60 × 36 thumbnail on the left and two right-aligned lines of
+information to its right: pixel dimensions (`%d × %d`) on the primary line,
+then format and byte size on the secondary line; the source app and the
+`Image` prefix are not shown. A favorite star appears under the timestamp.
+Multi-line text ends the first line with an ellipsis so it is clear that more
+content follows. Search highlighting on an image row is computed against the
+displayed dimensions line rather than the full model string.
 
 The five-segment filter is a custom-drawn `NSSegmentedControl`: the pill
 background stays close to the panel tone, and only the selected segment is
@@ -235,8 +250,11 @@ animate, and Reduce Motion skips the transition. The accent color follows the
 macOS accent-color setting.
 
 The Images filter switches to a two-column grid of 240-point cards; each card
-shows the thumbnail, a timestamp in the top-right corner, and the same accent
-fill and 1-point outline when selected. Space opens the side preview for every
+shows the thumbnail and a timestamp in the top-right corner. The timestamp is a
+rounded, semi-transparent label (dark backing in dark mode, light in light mode)
+so it stays readable over both bright and dark images, and it is hidden when
+there is no timestamp. Selected cards use the same accent fill and 1-point
+outline as list rows. Space opens the side preview for every
 clipping kind, with source/time metadata and Paste/Favorite/Delete buttons.
 Image entries show the full image. Text and link entries show up to 20,000
 UTF-16 characters in the same 280-point media slot; text that does not fit is
@@ -264,6 +282,14 @@ item across all filters, then the All filter's memory, then row 1. Searching
 does not overwrite the filter memory: it is a temporary view, and only an
 explicit paste records the searched item as the last selection.
 
+The active filter itself is also remembered in memory (`lastBezelFilter`) and
+restored the next time the bezel opens; it is not written to `NSUserDefaults`.
+A separate `bezelHasPendingNewClipping` flag is set whenever a new copy is
+accepted. On the next open, if the newest history item is visible under the
+current filter, that filter stays and row 1 is selected; otherwise the filter
+falls back to All and row 1 (the new item) is selected. The flag is then
+cleared, so ordinary opens return to the remembered filter and selection.
+
 ### Event routing and focus latch
 
 `BezelWindow sendEvent:` handles `flagsChanged` and list-mode key presses in one
@@ -288,11 +314,14 @@ search does not reset it. Sticky mode never pastes on modifier release.
 
 ### Favorites
 
-`PastePalOperator` exposes index-based `clearItemAtIndex:` and
-`saveItemAtIndexToFavorites:`. Pressing `F` moves the selected clipping into the
-favorites store and removes it from history, then the list refreshes and selects
-the next row. Selecting the ★ Favorites filter switches the operator to the
-favorites store; closing the bezel restores the stashed history store.
+Favorites are a `favorite` flag on `PastePalClipping`. `PastePalOperator`
+exposes `toggleFavoriteAtIndex:`, which flips the flag on the current history
+entry and refreshes the row; pressing `F` or the preview's Favorite/Unfavorite
+button calls it. The ★ Favorites filter is therefore just another predicate in
+`PastePalBezelModel` over the single history timeline. Unfavoriting does not
+delete the entry immediately: it stays in history and is subject to the normal
+`rememberNum`/capacity trimming from then on. The preview button title comes
+from the current flag (`Favorite` when unflagged, `Unfavorite` when flagged).
 
 ## Localization
 
