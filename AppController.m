@@ -1689,14 +1689,26 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [bezel hidePreview];
 }
 
-- (NSImage *)bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
+- (NSImage *)bezelCachedImageForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
 {
-    return [[pastePalOperator imageStore] thumbnailForClipping:clipping maxPixelSize:maxPixelSize];
+    // 浮窗只同步查内存缓存，磁盘读取与解码统一走异步请求
+    return [[pastePalOperator imageStore] cachedImageForClipping:clipping maxPixelSize:maxPixelSize];
 }
 
-- (NSImage *)bezelPreviewImageForClipping:(PastePalClipping *)clipping
+- (PastePalImageRequest *)bezelRequestImageForClipping:(PastePalClipping *)clipping
+                                          maxPixelSize:(NSInteger)maxPixelSize
+                                             priority:(PastePalImageRequestPriority)priority
+                                           completion:(PastePalImageCompletionBlock)completion
 {
-    return [[pastePalOperator imageStore] imageForClipping:clipping maxPixelSize:1000];
+    return [[pastePalOperator imageStore] requestImageForClipping:clipping
+                                                     maxPixelSize:maxPixelSize
+                                                        priority:priority
+                                                      completion:completion];
+}
+
+- (void)bezelCancelImageRequest:(PastePalImageRequest *)request
+{
+    [request cancel];
 }
 
 - (void)togglePreviewForSelected
@@ -1730,20 +1742,14 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         return NO;
     }
 
-    NSImage *image = nil;
     NSString *text = nil;
-    if ( [clipping isImage] ) {
-        image = [self bezelPreviewImageForClipping:clipping];
-        // 图片文件缺失时不开空预览，也不退化成文本占位
-        if ( image == nil ) {
-            return NO;
-        }
-    } else {
+    if ( ![clipping isImage] ) {
         text = [self previewTextForClipping:clipping];
     }
-
+    // 图片由浮窗先查内存缓存、未命中时异步加载；文件缺失或解码失败时由异步回调收起预览，
+    // 不阻塞主线程也不退化成文本占位
     [bezel showPreviewForClipping:clipping
-                            image:image
+                            image:nil
                              text:text
                           details:[self previewDetailsForClipping:clipping]
                             title:[self previewTitleForClipping:clipping]
@@ -2182,8 +2188,10 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             if ( [clipping isImage] ) {
                 NSImage *thumbnail = [[pastePalOperator imageStore] thumbnailForClipping:clipping maxPixelSize:32];
                 if ( thumbnail ) {
-                    [thumbnail setSize:NSMakeSize(16, 16)];
-                    [item setImage:thumbnail];
+                    // 缓存里的缩略图是共享不可变对象，改尺寸必须用副本，避免影响其它调用方
+                    NSImage *menuImage = [[thumbnail copy] autorelease];
+                    [menuImage setSize:NSMakeSize(16, 16)];
+                    [item setImage:menuImage];
                 }
             }
             [jcMenu insertItem:item atIndex:0];

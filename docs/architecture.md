@@ -78,7 +78,21 @@ text clippings into one entry.
   queue. Writing the same hash twice reuses the existing file.
 - Thumbnails and previews are produced with ImageIO's
   `CGImageSourceCreateThumbnailAtIndex`, so large originals are not fully
-  decoded. An `NSCache` holds recent thumbnails.
+  decoded. The bezel queries an in-memory cache first and otherwise requests an
+  asynchronous decode on background queues (serial high/low priority queues cap
+  concurrency at two and keep previews ahead of thumbnails). Image creation,
+  cache insertion, and callbacks happen on the main thread. Concurrent requests
+  for the same hash and pixel size share one decode; cancelling removes the
+  waiter, and a cancelled in-flight result is discarded without writing cache
+  entries or invoking callbacks.
+- Thumbnails are cached in separate `NSCache` buckets by use and pixel size
+  (menu 32 px, row 120 px, grid 600 px, preview 1000 px) keyed by
+  `hash:size`, with independent count and byte cost limits so previews do not
+  evict grid thumbnails. Cached `NSImage` objects are treated as immutable (the
+  menu copies a thumbnail before changing its display size).
+- The synchronous `thumbnailForClipping:maxPixelSize:` and
+  `imageForClipping:maxPixelSize:` methods remain for compatibility, and the
+  menu continues to use the synchronous 32 px thumbnail path.
 - Pasted representations are generated from the original data where possible;
   other formats are encoded with ImageIO (JPEG/HEIC quality 0.9). At most one
   encoded representation set is cached to bound memory use.
@@ -262,7 +276,15 @@ Paste/Favorite/Delete buttons.
 Image entries show the full image. Text and link entries show up to 20,000
 UTF-16 characters in the same 280-point media slot; text that does not fit is
 cut at the last visible line and ends with an ellipsis. Arrowing between
-entries updates the content in place without resizing the window.
+entries updates the content in place without resizing the window. A cached
+preview image appears immediately; on a cache miss the preview frame and
+metadata appear first and a 1000 px image is requested asynchronously, replacing
+only the preview image view when it arrives. Slots request 120 px (list) or
+600 px (grid) thumbnails only while inside the viewport. Leaving the viewport,
+rebinding a slot, closing the preview, or closing the window cancels the
+matching request and invalidates its callback context; callbacks validate the
+generation, current clipping, and current request token before applying. If an
+image file is missing or fails to decode, the preview closes as before.
 
 ### Model and navigation
 
