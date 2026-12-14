@@ -3,6 +3,21 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- The bezel remembers the selection per filter: reopening returns to the item
+  you selected or pasted last, and switching filters restores that filter's
+  last selection.
+- Left and Right arrow keys switch between the All, Text, Images, Links, and
+  Favorites filters.
+
+### Changed
+
+- The bezel is narrower: 800 × 642, or 1088 × 642 with the 288-point image
+  preview.
+
 ## 1.1 - 2026-12-11
 
 ### Added

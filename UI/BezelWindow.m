@@ -15,12 +15,12 @@
 // 固定尺寸与行高：设计稿以 10 行视口为基准
 static const CGFloat BezelHeaderHeight = 72.0;
 static const CGFloat BezelFooterHeight = 44.0;
-static const CGFloat BezelNormalWidth = 872.0;
+static const CGFloat BezelNormalWidth = 800.0;
 static const CGFloat BezelNormalHeight = 642.0;
 static const CGFloat BezelSearchHeight = 438.0;
 static const CGFloat BezelEmptyHeight = 302.0;
-static const CGFloat BezelPreviewWidth = 320.0;
-static const CGFloat BezelPreviewWindowWidth = 1120.0;
+static const CGFloat BezelPreviewWidth = 288.0;
+static const CGFloat BezelPreviewWindowWidth = 1088.0;
 static const CGFloat BezelRowHeightComfortable = 51.0;
 static const CGFloat BezelRowHeightCompact = 43.0;
 static const CGFloat BezelListInset = 10.0;

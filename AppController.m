@@ -61,6 +61,11 @@ static NSLocale *PastePalDisplayLocale(void)
 -(NSArray *)currentStoreClippings;
 -(void)refreshBezelFromModel;
 -(void)syncStackPositionWithSelection;
+-(NSString *)bezelIdentityForClipping:(PastePalClipping *)clipping;
+-(void)rememberCurrentBezelSelection;
+-(BOOL)selectBezelClippingWithIdentity:(NSString *)identity;
+-(BOOL)restoreBezelSelectionForFilter:(PastePalBezelFilter)filter;
+-(void)switchBezelFilterBy:(NSInteger)delta;
 -(void)moveSelectionByItems:(NSInteger)delta wrap:(BOOL)wrap;
 -(void)moveSelectionByPages:(NSInteger)pages;
 -(void)pasteSelectedClipping;
@@ -176,6 +181,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 	// 菜单刷新队列使用唯一的 C 字符串标识，避免误用 Objective-C 字面量
 	menuQueue = dispatch_queue_create("io.github.aisamxu.PastePal.menuUpdateQueue", DISPATCH_QUEUE_SERIAL);
+
+    // 浮窗各筛选的选中记忆只在本次运行内保留，与旧版的 stack position 行为一致
+    bezelSelectionMemory = [[NSMutableDictionary alloc] init];
 
 	return [super init];
 }
@@ -448,7 +456,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 -(IBAction) setupBezel:(id)sender
 {
     // 新浮窗尺寸由内容状态决定（列表/搜索/空结果/预览），这里给固定初始尺寸
-    NSRect windowFrame = NSMakeRect(0, 0, 872, 642);
+    NSRect windowFrame = NSMakeRect(0, 0, 800, 642);
     bezel = [[BezelWindow alloc] initWithContentRect:windowFrame];
 
     [bezel trueCenter];
@@ -1413,14 +1421,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             [self moveSelectionByItems:verticalStep wrap:NO];
             break;
         case NSLeftArrowFunctionKey:
-            if ( [bezel isShowingImageGrid] ) {
-                [self moveSelectionByItems:-1 wrap:NO];
-            }
+            // 左右键切换筛选：全部 → 文本 → 图片 → 链接 → 收藏
+            [self switchBezelFilterBy:-1];
             break;
         case NSRightArrowFunctionKey:
-            if ( [bezel isShowingImageGrid] ) {
-                [self moveSelectionByItems:1 wrap:NO];
-            }
+            [self switchBezelFilterBy:1];
             break;
         case NSHomeFunctionKey:
             if ( [bezelModel moveSelectionToFirst] ) {
@@ -1527,6 +1532,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)pasteSelectedClipping
 {
+    // 粘贴前记录当前选中，下次唤起恢复到这一条
+    [self rememberCurrentBezelSelection];
     NSInteger storeIndex = [bezelModel storeIndexAtIndex:[bezelModel selectedIndex]];
     if ( storeIndex == NSNotFound ) {
         return;
@@ -1567,6 +1574,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 {
     if ( [[bezelModel query] length] > 0 ) {
         [bezelModel clearQueryRestoringSelection];
+        // 搜索期间选中会停在结果顶部；清空后把 stack position 与记忆
+        // 同步回搜索前的选中项，避免松开修饰键时粘贴错条目
+        [self syncStackPositionWithSelection];
         [self refreshBezelFromModel];
         // 恢复搜索前的滚动位置；选中项通常已在视口内
         [bezel scrollToFirstVisibleIndex:[bezelModel firstVisibleIndex]];
@@ -1578,6 +1588,10 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void)bezelFilterDidChange:(PastePalBezelFilter)newFilter
 {
     [bezel hidePreview];
+    // 离开当前筛选前先记下它的选中项；搜索词存在时保留该筛选原有的记忆
+    if ( [[bezelModel query] length] == 0 ) {
+        [self rememberCurrentBezelSelection];
+    }
     BOOL wantsFavorites = (newFilter == PastePalBezelFilterFavorites);
     if ( wantsFavorites && ![pastePalOperator favoritesStoreIsSelected] ) {
         [pastePalOperator switchToFavoritesStore];
@@ -1585,12 +1599,12 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         [pastePalOperator restoreStashedStore];
     }
 
-    // 切换 store 后重新取快照，再应用筛选
+    // 切换 store 后重新取快照，再应用筛选；各筛选恢复各自的选中记忆
     [bezelModel reloadWithClippings:[self currentStoreClippings]];
     [bezelModel setFilter:newFilter];
+    [self restoreBezelSelectionForFilter:newFilter];
     [self syncStackPositionWithSelection];
     [self refreshBezelFromModel];
-    [bezel scrollToFirstVisibleIndex:0];
 }
 
 - (void)bezelQueryDidChange:(NSString *)newQuery
@@ -1785,6 +1799,85 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     if ( storeIndex != NSNotFound ) {
         [pastePalOperator setStackPositionTo:(int)storeIndex];
     }
+    // 搜索是临时视图：输入过程中选中会重置到结果顶部，
+    // 不能用它覆盖该筛选真正的选中记忆；粘贴时会另行显式记录
+    if ( [[bezelModel query] length] == 0 ) {
+        [self rememberCurrentBezelSelection];
+    }
+}
+
+// 文本用内容、图片用内容哈希作为稳定标识，store 重新加载后仍能找回同一条目
+- (NSString *)bezelIdentityForClipping:(PastePalClipping *)clipping
+{
+    if ( clipping == nil ) {
+        return nil;
+    }
+    if ( [clipping isImage] ) {
+        NSString *hash = [clipping imageHash];
+        return [hash length] > 0 ? [@"image:" stringByAppendingString:hash] : nil;
+    }
+    NSString *contents = [clipping contents];
+    return [contents length] > 0 ? [@"text:" stringByAppendingString:contents] : nil;
+}
+
+- (void)rememberCurrentBezelSelection
+{
+    if ( bezelModel == nil ) {
+        return;
+    }
+    PastePalClipping *clipping = [bezelModel selectedClipping];
+    NSString *identity = [self bezelIdentityForClipping:clipping];
+    if ( identity == nil ) {
+        return;
+    }
+    // 每个筛选各记一份，浮窗内切换筛选时按各自记忆恢复
+    [bezelSelectionMemory setObject:identity
+                             forKey:[NSNumber numberWithInteger:(NSInteger)[bezelModel filter]]];
+    // 最近一次选中用于下次唤起：即使当时在文本/图片筛选，也能在「全部」里找到它
+    [lastBezelSelectionIdentity release];
+    lastBezelSelectionIdentity = [identity copy];
+}
+
+- (BOOL)selectBezelClippingWithIdentity:(NSString *)identity
+{
+    if ( [identity length] == 0 || bezelModel == nil ) {
+        return NO;
+    }
+    NSArray *visible = [bezelModel filteredClippings];
+    for ( NSInteger i = 0; i < (NSInteger)[visible count]; i++ ) {
+        PastePalClipping *clipping = [visible objectAtIndex:i];
+        if ( [[self bezelIdentityForClipping:clipping] isEqualToString:identity] ) {
+            [bezelModel setSelectedIndex:i];
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (BOOL)restoreBezelSelectionForFilter:(PastePalBezelFilter)filter
+{
+    NSString *identity = [bezelSelectionMemory objectForKey:
+                          [NSNumber numberWithInteger:(NSInteger)filter]];
+    return [self selectBezelClippingWithIdentity:identity];
+}
+
+- (void)switchBezelFilterBy:(NSInteger)delta
+{
+    if ( bezelModel == nil ) {
+        return;
+    }
+    NSInteger current = (NSInteger)[bezelModel filter];
+    NSInteger next = current + delta;
+    // 左右键在首尾筛选处停住，不循环，避免误触后跳到另一端
+    if ( next < (NSInteger)PastePalBezelFilterAll ) {
+        next = (NSInteger)PastePalBezelFilterAll;
+    }
+    if ( next > (NSInteger)PastePalBezelFilterFavorites ) {
+        next = (NSInteger)PastePalBezelFilterFavorites;
+    }
+    if ( next != current ) {
+        [self bezelFilterDidChange:(PastePalBezelFilter)next];
+    }
 }
 
 - (void)refreshBezelFromModel
@@ -1831,6 +1924,14 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [bezel resetForDisplay];
 
     isBezelDisplayed = YES;
+    // 优先回到上次选中的条目：粘贴某项后下次唤起仍停留该项；
+    // 若该项已被删除或来自收藏 store，再退回「全部」筛选的记忆，最后才是第 1 条
+    if ( ![self selectBezelClippingWithIdentity:lastBezelSelectionIdentity] ) {
+        [self restoreBezelSelectionForFilter:PastePalBezelFilterAll];
+    }
+    if ( [bezelModel count] > 0 && [bezelModel selectedIndex] == NSNotFound ) {
+        [bezelModel setSelectedIndex:0];
+    }
     [self syncStackPositionWithSelection];
     [self refreshBezelFromModel];
 
@@ -2197,6 +2298,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void) dealloc {
 	[bezel release];
 	[srTransformer release];
+    [bezelSelectionMemory release];
+    [lastBezelSelectionIdentity release];
 	[super dealloc];
 }
 
