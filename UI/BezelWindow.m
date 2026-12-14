@@ -1047,7 +1047,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSInteger itemIndex;
     BOOL selected;
     NSImageView *imageView;
-    NSTextField *timeField;
 }
 - (id)initWithOwner:(BezelWindow *)aOwner index:(NSInteger)anIndex clipping:(PastePalClipping *)aClipping;
 - (void)updateWithOwner:(BezelWindow *)aOwner
@@ -1076,22 +1075,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [imageView setEditable:NO];
         [self addSubview:imageView];
 
-        // 时间标签叠在图片右上角：带半透明圆角底板，保证纯白/纯黑图片上都清晰可读
-        timeField = [[NSTextField alloc] initWithFrame:NSZeroRect];
-        [timeField setEditable:NO];
-        [timeField setSelectable:NO];
-        [timeField setBordered:NO];
-        [timeField setDrawsBackground:YES];
-        [timeField setWantsLayer:YES];
-        [[timeField layer] setCornerRadius:7.0];
-        [[timeField layer] setMasksToBounds:YES];
-        [timeField setAlignment:NSCenterTextAlignment];
-        [timeField setFont:[NSFont systemFontOfSize:9.5]];
-        [timeField setTextColor:BezelGray(1.0, 0.92, 0.0, 0.72)];
-        [timeField setBackgroundColor:BezelRGB(0.0, 0.0, 0.0, 0.55,
-                                               1.0, 1.0, 1.0, 0.82)];
-        [self addSubview:timeField];
-
         [self updateWithOwner:aOwner index:anIndex clipping:aClipping];
     }
     return self;
@@ -1111,14 +1094,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
     // 复用池新建的卡片还没有 clipping，先留空图
     [imageView setImage:(clipping != nil ? [owner thumbnailForClipping:clipping maxPixelSize:600] : nil)];
-    NSString *timeString = BezelTimeString([clipping timestamp]);
-    [timeField setStringValue:(timeString != nil ? timeString : @"")];
-    // 无时间文本时不显示空底板
-    [timeField setHidden:([timeString length] == 0)];
-    // 主题切换会重建卡片，这里按当前深浅模式重新取色
-    [timeField setTextColor:BezelGray(1.0, 0.92, 0.0, 0.72)];
-    [timeField setBackgroundColor:BezelRGB(0.0, 0.0, 0.0, 0.55,
-                                           1.0, 1.0, 1.0, 0.82)];
     [self applyHighlightAppearanceAnimated:NO];
     [self setNeedsLayout:YES];
 }
@@ -1127,7 +1102,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 {
     [clipping release];
     [imageView release];
-    [timeField release];
     [super dealloc];
 }
 
@@ -1214,9 +1188,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 {
     [super layout];
     NSRect bounds = [self bounds];
+    // 网格卡片只展示图片本身，不叠加时间等文字
     [imageView setFrame:NSInsetRect(bounds, 10.0, 10.0)];
-    // 右上角留 10pt 边距，84×16 的底板覆盖在图片上层
-    [timeField setFrame:NSMakeRect(bounds.size.width - 94.0, bounds.size.height - 26.0, 84.0, 16.0)];
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event

@@ -250,12 +250,10 @@ animate, and Reduce Motion skips the transition. The accent color follows the
 macOS accent-color setting.
 
 The Images filter switches to a two-column grid of 240-point cards; each card
-shows the thumbnail and a timestamp in the top-right corner. The timestamp is a
-rounded, semi-transparent label (dark backing in dark mode, light in light mode)
-so it stays readable over both bright and dark images, and it is hidden when
-there is no timestamp. Selected cards use the same accent fill and 1-point
-outline as list rows. Space opens the side preview for every
-clipping kind, with source/time metadata and Paste/Favorite/Delete buttons.
+shows only the image thumbnail, with no timestamp or metadata overlay. Selected
+cards use the same accent fill and 1-point outline as list rows. Space opens the
+side preview for every clipping kind, with source/time metadata and
+Paste/Favorite/Delete buttons.
 Image entries show the full image. Text and link entries show up to 20,000
 UTF-16 characters in the same 280-point media slot; text that does not fit is
 cut at the last visible line and ends with an ellipsis. Arrowing between
