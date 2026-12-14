@@ -7,6 +7,16 @@ All notable changes to PastePal are documented here. The project follows
 
 ### Changed
 
+- The bezel now shares a 760-point width and a 600-point height across the
+  list, search, and image grid. Search height adapts to the result count and
+  opens at 280 points when there are no results.
+- Opening the preview adds 300 points to the right (1060 × 600) instead of
+  narrowing and reflowing the list. The width change animates over 160 ms
+  ease-out and respects Reduce Motion; search and filter changes hide the
+  preview immediately.
+- Space now previews text and link clippings as well as images. Long text is
+  cut at the last visible line with an ellipsis, and input is capped at 20,000
+  characters.
 - The bezel returns to the two-line list from the design: a primary line, a
   source/kind/size line, a 60 × 36 thumbnail before the timestamp, and the
   favorites star. The footer item count is removed, so the list fills the

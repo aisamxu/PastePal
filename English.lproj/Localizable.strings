@@ -23,6 +23,8 @@
 "bezel.preview.delete" = "Delete";
 "bezel.preview.close" = "Close preview";
 "bezel.preview.imageTitle" = "Image";
+"bezel.preview.textTitle" = "Text";
+"bezel.preview.linkTitle" = "Link";
 "bezel.preview.dimensions" = "%d × %d px";
 "bezel.preview.source" = "From %@";
 "bezel.empty.query.title" = "No results for “%@”";
