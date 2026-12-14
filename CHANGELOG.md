@@ -3,7 +3,7 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.3.0 - 2026-12-14
 
 ### Fixed
 
