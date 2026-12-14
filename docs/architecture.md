@@ -215,11 +215,16 @@ filter: All, Text, Images, Links, ★ Favorites) and a scrolling list that fills
 the rest of the panel; there is no footer. The list is an `NSScrollView` with a
 flipped document view and manually laid-out `BezelRowView` rows (51 points
 comfortable, 43 compact).
-Row views are pooled and updated in place rather than recreated on every
-rebuild: removing views from a window leaves AppKit layout and tracking
-helpers holding them, so search and refresh used to increase memory with each
-pass. Hidden pool rows stay in the document view until a later rebuild needs
-them again. Image-grid cards use the same pooling through a separate pool.
+Row views are fixed slots rather than pooled and toggled with `setHidden:`:
+two switched slot containers stay attached to the document view, one holding
+18 list rows and the other 14 image-grid cards. Visible ranges plus a small
+buffer of rows are mapped onto the slots with `index % capacity` using the
+shared `PastePalBezelViewport` geometry; bound slots are updated in place and
+slots outside the range are unbound (content, image, hover state, tracking
+area, and frame cleared) without removing or hiding the view. Keeping views
+attached and never hiding them avoids the repeated `NSViewBackingLayer`
+insertion that previously required deduplicating the document view's
+sublayers.
 Text rows show an index, an optional source-app icon, a primary line, and a
 secondary line with the source app, kind (Text/Link), and byte size. Image
 rows put a 60 × 36 thumbnail on the left and two right-aligned lines of
