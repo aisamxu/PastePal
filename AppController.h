@@ -40,6 +40,9 @@
     PastePalOperator				*pastePalOperator;
     PastePalBezelModel           *bezelModel;
     PastePalBezelFocusState      *bezelFocusState;
+    // 浮窗按筛选分别记住上次选中的条目；lastBezelSelectionIdentity 供下次唤起时恢复
+    NSMutableDictionary          *bezelSelectionMemory;
+    NSString                     *lastBezelSelectionIdentity;
     // 「浮窗」偏好页控件，恢复默认设置时需要直接更新
     NSSegmentedControl          *bezelTruncationControl;
     NSSegmentedControl          *bezelRowDensityControl;
