@@ -10,6 +10,13 @@
 
 #import "PastePalClipping.h"
 
+// 原子递增分配运行时 ID，进程内唯一；不落盘，重启后重新分配
+static unsigned long long PastePalNextClippingIdentifier(void)
+{
+    static unsigned long long nextIdentifier = 0;
+    return __sync_add_and_fetch(&nextIdentifier, 1ULL);
+}
+
 @implementation PastePalClipping
 
 -(id) init
@@ -26,6 +33,7 @@
 -(id) initWithContents:(NSString *)contents withType:(NSString *)type withDisplayLength:(int)displayLength withAppLocalizedName:(NSString *)localizedName withAppBundleURL:(NSString*)bundleURL withTimestamp:(NSInteger)timestamp
 {
     [super init];
+    clipIdentifier = PastePalNextClippingIdentifier();
     clipContents = [[[NSString alloc] init] retain];
     clipDisplayString = [[[NSString alloc] init] retain];
     clipType = [[[NSString alloc] init] retain];
@@ -62,6 +70,7 @@
 {
     self = [super init];
     if (self) {
+        clipIdentifier = PastePalNextClippingIdentifier();
         clipKind = PastePalClipKindImage;
         // contents 存非空显示字符串，菜单、搜索和旧读取路径无需特殊处理；
         // 粘贴前必须用 isImage 判断，绝不能把该字符串当文本写回剪贴板
@@ -260,6 +269,11 @@
 -(PastePalClipping *) clipping
 {
     return self;
+}
+
+-(unsigned long long) identifier
+{
+    return clipIdentifier;
 }
 
 -(NSString *) contents

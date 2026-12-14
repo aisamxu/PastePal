@@ -312,6 +312,23 @@
     return [self storeIndexAtIndex:index];
 }
 
+- (NSInteger)indexOfClippingWithIdentifier:(unsigned long long)identifier
+{
+    if (identifier == 0) {
+        return NSNotFound;
+    }
+    // 直接遍历 filteredIndexes 映射回原数组，避免构造临时 filteredClippings 数组
+    NSUInteger count = [filteredIndexes count];
+    for (NSUInteger i = 0; i < count; i++) {
+        NSInteger storeIndex = [[filteredIndexes objectAtIndex:i] integerValue];
+        PastePalClipping *clipping = [clippings objectAtIndex:storeIndex];
+        if ([clipping identifier] == identifier) {
+            return (NSInteger)i;
+        }
+    }
+    return NSNotFound;
+}
+
 - (NSArray *)highlightRangesForQueryInString:(NSString *)text
 {
     NSString *trimmedQuery = [query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];

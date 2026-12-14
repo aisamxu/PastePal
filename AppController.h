@@ -42,9 +42,9 @@
     PastePalOperator				*pastePalOperator;
     PastePalBezelModel           *bezelModel;
     PastePalBezelFocusState      *bezelFocusState;
-    // 浮窗按筛选分别记住上次选中的条目；lastBezelSelectionIdentity 供下次唤起时恢复
+    // 浮窗按筛选分别记住上次选中的条目；lastBezelSelectionIdentifier 供下次唤起时恢复
     NSMutableDictionary          *bezelSelectionMemory;
-    NSString                     *lastBezelSelectionIdentity;
+    NSNumber                     *lastBezelSelectionIdentifier;
     // 上次使用的筛选（仅在本次运行内保留）；下次唤起若无新复制则恢复
     PastePalBezelFilter          lastBezelFilter;
     // 复制事件到达后置位：下次唤起必须定位到最新条目，而不是上次选中项

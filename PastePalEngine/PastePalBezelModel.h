@@ -75,6 +75,9 @@ typedef enum {
 // 可见第 slot 条（0 起）对应的真实 store 下标；越界返回 NSNotFound
 - (NSInteger)storeIndexForVisibleSlot:(NSInteger)slot fromFirstVisible:(NSInteger)firstVisible;
 
+// 在当前筛选/搜索结果中按运行时唯一 ID 查找可见下标；找不到返回 NSNotFound
+- (NSInteger)indexOfClippingWithIdentifier:(unsigned long long)identifier;
+
 // 返回 query 在 text 中的全部非重叠命中区间（NSValue 包裹 NSRange）
 - (NSArray *)highlightRangesForQueryInString:(NSString *)text;
 

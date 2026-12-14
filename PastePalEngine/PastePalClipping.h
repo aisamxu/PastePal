@@ -48,6 +48,8 @@ typedef enum {
     NSInteger imageByteSize;
 // 收藏标记：收藏是历史条目自身的属性，不再使用独立的收藏 store
     BOOL clipFavorite;
+// 运行时唯一标识：初始化时原子分配、生命周期内稳定，不参与持久化与相等比较
+    unsigned long long clipIdentifier;
 }
 
 -(id) initWithContents:(NSString *)contents withType:(NSString *)type withDisplayLength:(int)displayLength withAppLocalizedName:(NSString *)localizedName withAppBundleURL:(NSString *)bundleURL withTimestamp:(NSInteger)timestamp;
@@ -103,6 +105,9 @@ typedef enum {
 -(int) imagePixelWidth;
 -(int) imagePixelHeight;
 -(NSInteger) imageByteSize;
+
+// 运行时唯一 ID（进程内唯一，仅用于浮窗选中记忆等临时状态）
+-(unsigned long long) identifier;
 
 // Additional functions
 -(void) resetDisplayString;

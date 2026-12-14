@@ -55,4 +55,32 @@
     XCTAssertEqualObjects([clipping appBundleURL], @"/System/Library/CoreServices/Finder.app");
 }
 
+- (void)testRuntimeIdentifierIsUniqueAndStable
+{
+    PastePalClipping *first = [self clippingWithContents:@"same content"];
+    PastePalClipping *second = [self clippingWithContents:@"same content"];
+    PastePalClipping *image = [[[PastePalClipping alloc] initWithImageHash:@"hash"
+                                                                    file:@"image.png"
+                                                                     uti:@"public.png"
+                                                              pixelWidth:10
+                                                             pixelHeight:10
+                                                                byteSize:100
+                                                           displayString:@"Image 10×10 · PNG · 100 B"
+                                                       appLocalizedName:@"Preview"
+                                                          appBundleURL:@"file:///Applications/Preview.app"
+                                                              timestamp:0] autorelease];
+
+    // 运行时 ID 非零、进程内唯一，内容相同的条目也各有不同 ID
+    XCTAssertNotEqual([first identifier], 0ULL);
+    XCTAssertNotEqual([first identifier], [second identifier]);
+    XCTAssertNotEqual([first identifier], [image identifier]);
+
+    // 内容变化不影响 ID；多次读取保持稳定
+    unsigned long long firstID = [first identifier];
+    [first setContents:@"changed content"];
+    [first setFavorite:YES];
+    XCTAssertEqual([first identifier], firstID);
+    XCTAssertEqual([first identifier], firstID);
+}
+
 @end
