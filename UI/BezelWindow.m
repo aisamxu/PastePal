@@ -530,9 +530,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)refreshAppearance
 {
-    NSColor *primary = selected ? BezelGray(1.0, 0.96, 0.0, 0.94)
+    // 描边式选中不改变背景，文字继续使用普通配色，只略提高对比度；
+    // 避免图片行较高时出现大面积蓝底和成片白字
+    NSColor *primary = selected ? BezelGray(1.0, 0.98, 0.0, 0.96)
                                 : BezelGray(1.0, 0.93, 0.15, 0.90);
-    NSColor *secondary = selected ? BezelGray(1.0, 0.72, 0.0, 0.62)
+    NSColor *secondary = selected ? BezelGray(1.0, 0.78, 0.0, 0.66)
                                   : BezelGray(1.0, 0.40, 0.25, 0.58);
 
     [sequenceField setTextColor:secondary];
@@ -557,12 +559,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                                                                                    attributes:baseAttributes];
     // 搜索命中：普通行黄底，选中行白色半透明，保证蓝底上仍可读；
     // 浅色主题下普通行改用更饱和的黄底和深棕文字，避免在浅色行上发灰
-    NSColor *highlightBackground = selected ? BezelGray(1.0, 0.20, 1.0, 0.30)
-                                            : BezelRGB(1.0, 199.0/255.0, 0.0, 0.22,
-                                                       1.0, 190.0/255.0, 0.0, 0.30);
-    NSColor *highlightText = selected ? [NSColor whiteColor]
-                                      : BezelRGB(1.0, 223.0/255.0, 138.0/255.0, 1.0,
-                                                 120.0/255.0, 82.0/255.0, 0.0, 1.0);
+    // 搜索命中：选中行与普通行使用同样的黄底深字，描边式选中不再需要白字
+    NSColor *highlightBackground = BezelRGB(1.0, 199.0/255.0, 0.0, 0.22,
+                                            1.0, 190.0/255.0, 0.0, 0.30);
+    NSColor *highlightText = BezelRGB(1.0, 223.0/255.0, 138.0/255.0, 1.0,
+                                      120.0/255.0, 82.0/255.0, 0.0, 1.0);
     for (NSValue *value in [clipping matchRangesForQuery:query]) {
         NSRange range = [value rangeValue];
         [attributed addAttribute:NSBackgroundColorAttributeName value:highlightBackground range:range];
@@ -637,29 +638,32 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)drawRect:(NSRect)dirtyRect
 {
-    if (!selected) {
-        return;
-    }
-    NSRect bounds = NSInsetRect([self bounds], 0.0, 0.5);
+    NSRect bounds = NSInsetRect([self bounds], 1.0, 1.0);
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:9.0 yRadius:9.0];
 
-    [NSGraphicsContext saveGraphicsState];
-    [path addClip];
-    NSGradient *gradient = [[NSGradient alloc] initWithColorsAndLocations:
-                            [NSColor colorWithCalibratedRed:47.0/255.0 green:151.0/255.0 blue:1.0 alpha:1.0], (CGFloat)0.0,
-                            [NSColor colorWithCalibratedRed:13.0/255.0 green:120.0/255.0 blue:242.0/255.0 alpha:1.0], (CGFloat)0.46,
-                            [NSColor colorWithCalibratedRed:0.0 green:103.0/255.0 blue:224.0/255.0 alpha:1.0], (CGFloat)1.0,
-                            nil];
-    [gradient drawInRect:bounds angle:-90.0];
-    [gradient release];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.24] set];
-    NSRectFillUsingOperation(NSMakeRect(1.0, NSMaxY(bounds) - 1.0, bounds.size.width - 2.0, 1.0),
-                             NSCompositeSourceOver);
-    [NSGraphicsContext restoreGraphicsState];
+    // 所有行保留很淡的底色；选中行改用中性灰描边加外发光，
+    // 不再整行铺色，图片行较高时也不会形成刺眼的大色块
+    [BezelGray(1.0, 0.045, 0.0, 0.04) set];
+    [path fill];
 
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.16] set];
-    [path setLineWidth:1.0];
-    [path stroke];
+    if (selected) {
+        // 中性灰描边配一层更淡的外发光，接近系统列表选中，深色下也不抢眼
+        NSBezierPath *glow = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, -1.5, -1.5)
+                                                             xRadius:11.5
+                                                             yRadius:11.5];
+        [BezelGray(1.0, 0.14, 0.0, 0.10) set];
+        [glow setLineWidth:3.0];
+        [glow stroke];
+
+        [BezelGray(1.0, 0.32, 0.0, 0.32) set];
+        [path setLineWidth:2.0];
+        [path stroke];
+    } else {
+        // 普通行只保留很淡的轮廓，避免浅色主题下形成一串明显的卡片边框
+        [BezelGray(1.0, 0.05, 0.0, 0.05) set];
+        [path setLineWidth:1.0];
+        [path stroke];
+    }
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event

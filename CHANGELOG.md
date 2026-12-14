@@ -3,6 +3,13 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- The selected row uses a subtle neutral gray outline with a soft glow instead
+  of a solid blue gradient, which looked heavy on tall image rows.
+
 ## 1.3.0 - 2026-12-14
 
 ### Fixed
