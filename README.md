@@ -13,7 +13,10 @@ AppKit.
 - Text and image clipboard history in a single timeline
 - Global hotkey (Shift-Command-V by default) with a multi-row bezel showing ten
   clippings at a time
-- Live search plus All, Text, Images, Links, and Favorites filters
+- Live search plus All, Text, Images, Links, and Favorites filters, switchable
+  with the Left and Right arrow keys
+- Per-filter selection memory: reopening the bezel returns to the item you last
+  picked, and each filter restores its own last selection
 - Image grid and a side preview with dimensions, format, size, source, and
   paste/favorite/delete actions
 - Favorites, merge, delete, and clear
@@ -69,9 +72,11 @@ Then turn the PastePal login item off and on again in System Settings.
 ## Usage
 
 - Copy normally. PastePal records text and images in the background.
-- Press Shift-Command-V to open the bezel. Use Up/Down (or `j`/`k`) to browse,
-  Return to paste, Space to preview an image, `F` to move the selection to
-  favorites, Backspace to delete it, and Esc to clear the search or close.
+- Press Shift-Command-V to open the bezel. It reopens at the clipping you
+  selected or pasted last. Use Up/Down (or `j`/`k`) to browse, Left/Right to
+  switch filters, Return to paste, Space to preview an image, `F` to move the
+  selection to favorites, Backspace to delete it, and Esc to clear the search
+  or close.
 - Click a filter or type in the search field to narrow the list. Command-1
   through Command-9 (Command-0 for the tenth row) paste the corresponding
   visible row directly.

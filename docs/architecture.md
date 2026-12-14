@@ -153,10 +153,10 @@ Fixed sizes keep layout deterministic:
 
 | State | Size |
 | --- | --- |
-| List or image grid | 872 × 642 |
-| Search with results | 872 × 438 |
-| Search with no results | 872 × 302 |
-| Image preview open | 1120 × 642 (800 list + 320 preview) |
+| List or image grid | 800 × 642 |
+| Search with results | 800 × 438 |
+| Search with no results | 800 × 302 |
+| Image preview open | 1088 × 642 (800 list + 288 preview) |
 
 The layout consists of a 72-point header (brand, search field, five-segment
 filter: All, Text, Images, Links, ★ Favorites), a scrolling list, and a
@@ -180,16 +180,26 @@ link detection, query matching, and highlight ranges; it does not change the
 existing menu `displayString`.
 
 Navigation clamps at the ends unless `wraparoundBezel` is enabled. Page Up/Down
-move by one viewport. Command-1 through Command-9 and Command-0 map the visible
-row to a store index, so filters and search never paste the wrong item.
+move by one viewport. Left and Right switch to the previous/next filter and
+clamp at All and ★ Favorites. Command-1 through Command-9 and Command-0 map the
+visible row to a store index, so filters and search never paste the wrong item.
+
+`AppController` keeps an in-memory selection memory keyed by filter. A clipping
+identity is its image hash (images) or contents (text), so the same item can be
+found after the store is reloaded. Every selection update refreshes the memory
+for the active filter; opening the bezel first tries the most recently selected
+item across all filters, then the All filter's memory, then row 1. Searching
+does not overwrite the filter memory: it is a temporary view, and only an
+explicit paste records the searched item as the last selection.
 
 ### Event routing and focus latch
 
 `BezelWindow sendEvent:` handles `flagsChanged` and list-mode key presses in one
 place. When the search field is first responder, key events go to its field
-editor instead; `control:textView:doCommandBySelector:` intercepts arrow keys,
+editor instead; `control:textView:doCommandBySelector:` intercepts Up/Down,
 Page Up/Down, Return, and Esc, but returns NO while `hasMarkedText` is true so
-input methods keep composing. `performKeyEquivalent:` only consumes
+input methods keep composing. Left/Right stay with the field editor for cursor
+movement while searching. `performKeyEquivalent:` only consumes
 Command-1 through Command-0 and Command-, so Command-A/C/V still work in the
 search field.
 
