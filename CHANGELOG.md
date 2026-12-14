@@ -5,6 +5,11 @@ All notable changes to PastePal are documented here. The project follows
 
 ## Unreleased
 
+### Fixed
+
+- The "Wraparound bezel" preference works again: with it enabled, Up/Down
+  (and `j`/`k`) wrap between the first and last clipping.
+
 ### Added
 
 - The bezel remembers the selection per filter: reopening returns to the item

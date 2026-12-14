@@ -22,6 +22,9 @@ If "sticky bezel" is enabled, you do not need to hold the Command key. Press
 Return to paste the selected item and close the bezel, or Esc to close it
 without pasting.
 
+If "wraparound bezel" is enabled in Preferences, Up/Down (and `j`/`k`) wrap
+from the last clipping to the first and back; paging still stops at the ends.
+
 **Bezel keystrokes**
 
 - **Down Arrow** or **j**: Move to the next (older) clipping.

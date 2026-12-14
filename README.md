@@ -17,6 +17,7 @@ AppKit.
   with the Left and Right arrow keys
 - Per-filter selection memory: reopening the bezel returns to the item you last
   picked, and each filter restores its own last selection
+- Optional wraparound navigation with Up/Down (first and last items adjacent)
 - Image grid and a side preview with dimensions, format, size, source, and
   paste/favorite/delete actions
 - Favorites, merge, delete, and clear
