@@ -10,6 +10,50 @@
 #import "PastePalEngine/PastePalClipping.h"
 #import "PastePalEngine/PastePalClipping+Bezel.h"
 
+// 旧版 bezelDisplayString 的参考实现：按行拆分后逐行折叠空白，用于锁定单次扫描优化输出逐字一致
+static NSString *PastePalLegacyCollapseWhitespace(NSString *text)
+{
+    NSArray *parts = [text componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    NSMutableArray *nonEmpty = [NSMutableArray arrayWithCapacity:[parts count]];
+    for (NSString *part in parts) {
+        if ([part length] > 0) {
+            [nonEmpty addObject:part];
+        }
+    }
+    return [nonEmpty componentsJoinedByString:@" "];
+}
+
+static NSString *PastePalLegacyBezelDisplayString(PastePalClipping *clipping)
+{
+    if ([clipping isImage]) {
+        return [clipping contents] ? [clipping contents] : @"";
+    }
+    NSString *contents = [clipping contents];
+    if ([contents length] == 0) {
+        return @"";
+    }
+    NSArray *lines = [contents componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+    NSString *firstLine = nil;
+    NSUInteger firstIndex = NSNotFound;
+    for (NSUInteger i = 0; i < [lines count]; i++) {
+        NSString *folded = PastePalLegacyCollapseWhitespace([lines objectAtIndex:i]);
+        if ([folded length] > 0) {
+            firstLine = folded;
+            firstIndex = i;
+            break;
+        }
+    }
+    if (firstLine == nil) {
+        return @"";
+    }
+    for (NSUInteger i = firstIndex + 1; i < [lines count]; i++) {
+        if ([PastePalLegacyCollapseWhitespace([lines objectAtIndex:i]) length] > 0) {
+            return [firstLine stringByAppendingString:@"…"];
+        }
+    }
+    return firstLine;
+}
+
 @interface PastePalBezelModelTests : XCTestCase
 @end
 
@@ -299,6 +343,81 @@
 
     PastePalClipping *image = [self imageClipping:@"Image 100×80 · PNG · 2 KB"];
     XCTAssertEqualObjects([image bezelDisplayString], @"Image 100×80 · PNG · 2 KB");
+}
+
+- (void)testBezelDisplayStringMatchesLegacyReference
+{
+    NSArray *fixed = [NSArray arrayWithObjects:
+        @"",
+        @"   \t  ",
+        @"\r\n\r\n",
+        @"\n  \n abc \n \n def",
+        @"  hello   world  \n second line",
+        @"first\n\n\nsecond",
+        @"line1\n   \n\nline2",
+        @"only-one-line   with   spaces",
+        @"a\rb",
+        [NSString stringWithFormat:@"a%Cb", (unichar)0x2028],
+        [NSString stringWithFormat:@"a%Cb", (unichar)0x0085],
+        @"a\u00A0b \u3000c\nnext",
+        @"\t\tfirst\tpart\n\tsecond\tpart",
+        @"😀 hi 中文  \n\t下一行",
+        [NSString stringWithFormat:@"a%C%Cb", (unichar)0x000B, (unichar)0x000C],
+        nil];
+    for (NSString *text in fixed) {
+        PastePalClipping *clipping = [self textClipping:text app:@"Notes"];
+        XCTAssertEqualObjects([clipping bezelDisplayString],
+                              PastePalLegacyBezelDisplayString(clipping),
+                              @"display string mismatch for %@", text);
+    }
+
+    // 确定性随机组合空白/换行/全角空格/代理对，确保单次扫描与旧算法完全等价
+    unichar alphabet[] = {
+        'a', 'b', 'Z', '0', ' ', ' ', '\t', '\n', '\r', 0x2028, 0x2029, 0x0085,
+        0x00A0, 0x3000, 0x2000, 0x2003, 0x000B, 0x000C, 0x4E2D, 0x6587
+    };
+    NSUInteger alphabetCount = sizeof(alphabet) / sizeof(alphabet[0]);
+    unsigned int seed = 123456789u;
+    for (NSUInteger round = 0; round < 300; round++) {
+        seed = seed * 1103515245u + 12345u;
+        NSUInteger length = (seed >> 16) % 36;
+        NSMutableString *text = [NSMutableString stringWithCapacity:length];
+        for (NSUInteger i = 0; i < length; i++) {
+            seed = seed * 1103515245u + 12345u;
+            NSUInteger pick = (seed >> 16) % alphabetCount;
+            if (pick == 0 && ((seed >> 8) % 5 == 0)) {
+                [text appendString:@"😀"];
+            } else {
+                unichar ch = alphabet[pick];
+                [text appendFormat:@"%C", ch];
+            }
+        }
+        PastePalClipping *clipping = [self textClipping:text app:@"Notes"];
+        XCTAssertEqualObjects([clipping bezelDisplayString],
+                              PastePalLegacyBezelDisplayString(clipping),
+                              @"display string mismatch for fuzz input %@", text);
+    }
+}
+
+- (void)testSetFilterSameValueKeepsSelectionAndScrollState
+{
+    PastePalBezelModel *model = [[[PastePalBezelModel alloc] initWithClippings:[self sampleClippings]] autorelease];
+    [model setFilter:PastePalBezelFilterText];
+    XCTAssertEqual([model count], 4);
+    [model setSelectedIndex:2];
+    [model setFirstVisibleIndex:1];
+
+    // 重复设置同一筛选不重建结果、不重置选中与首条可见索引
+    [model setFilter:PastePalBezelFilterText];
+    XCTAssertEqual([model count], 4);
+    XCTAssertEqual([model selectedIndex], 2);
+    XCTAssertEqual([model firstVisibleIndex], 1);
+
+    // 切换到其他筛选仍按原语义回到顶部
+    [model setFilter:PastePalBezelFilterImages];
+    XCTAssertEqual([model count], 1);
+    XCTAssertEqual([model selectedIndex], 0);
+    XCTAssertEqual([model firstVisibleIndex], 0);
 }
 
 @end

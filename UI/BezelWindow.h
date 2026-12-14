@@ -97,6 +97,24 @@
     NSUInteger preferenceRevision;
     BOOL suppressSlotUpdates;
     BOOL updatingVisibleSlots;
+
+    // 行展示数据缓存：避免滚动/搜索/筛选时重复扫描全文、解析 URL/UTI 与格式化时间
+    NSCache *displayCache;
+    // 布局缓存：预览宽度动画期间 mainWidth 恒为 760，可跳过逐帧全量布局
+    BOOL hasLayoutCache;
+    CGFloat cachedLayoutWidth;
+    CGFloat cachedLayoutHeight;
+    CGFloat cachedLayoutMainWidth;
+    BOOL cachedLayoutPreviewShown;
+    // 滚动指示条几何缓存：滚动时只更新 thumb 位置
+    BOOL hasScrollIndicatorGeometry;
+    CGFloat scrollIndicatorX;
+    CGFloat scrollIndicatorTrackHeight;
+    CGFloat scrollIndicatorThumbHeight;
+    CGFloat scrollIndicatorDocumentHeight;
+    CGFloat scrollIndicatorViewportHeight;
+    BOOL hasLastScrollIndicatorFrame;
+    NSRect lastScrollIndicatorFrame;
 }
 
 // 列表/搜索/图片网格共用的基础窗口尺寸（760×600）
@@ -114,6 +132,15 @@
                       query:(NSString *)newQuery
                      filter:(PastePalBezelFilter)newFilter
                  totalCount:(NSInteger)newTotalCount;
+
+// 与上面相同，但同一批处理内把首条可见索引定位到 firstVisibleIndex（NSNotFound 表示沿用原滚动逻辑），
+// 用于清空搜索恢复滚动位置/搜索时回顶部，避免刷新后再独立滚动一次
+- (void)updateWithClippings:(NSArray *)newClippings
+              selectedIndex:(NSInteger)newSelectedIndex
+                      query:(NSString *)newQuery
+                     filter:(PastePalBezelFilter)newFilter
+                 totalCount:(NSInteger)newTotalCount
+          firstVisibleIndex:(NSInteger)firstVisibleIndex;
 
 - (void)setSelectedIndex:(NSInteger)newIndex;
 - (NSInteger)selectedIndex;

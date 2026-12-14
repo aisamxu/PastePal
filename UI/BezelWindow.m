@@ -164,10 +164,21 @@ static NSString *BezelTimeString(NSInteger timestamp)
         return [NSString stringWithFormat:BezelLocalized(@"bezel.time.days", @"%ld d ago"),
                 (long)(elapsed / 86400)];
     }
-    NSDateFormatter *formatter = [[[NSDateFormatter alloc] init] autorelease];
-    [formatter setLocale:BezelDisplayLocale()];
-    [formatter setDateStyle:NSDateFormatterShortStyle];
-    [formatter setTimeStyle:NSDateFormatterNoStyle];
+    // 短日期只在超过一周时使用；复用 formatter，避免每次绑定行都重新创建
+    static NSDateFormatter *formatter = nil;
+    static NSString *formatterLocaleIdentifier = nil;
+    NSLocale *locale = BezelDisplayLocale();
+    NSString *localeIdentifier = [locale localeIdentifier];
+    if (formatter == nil || formatterLocaleIdentifier == nil ||
+        ![formatterLocaleIdentifier isEqualToString:localeIdentifier]) {
+        [formatter release];
+        formatter = [[NSDateFormatter alloc] init];
+        [formatter setLocale:locale];
+        [formatter setDateStyle:NSDateFormatterShortStyle];
+        [formatter setTimeStyle:NSDateFormatterNoStyle];
+        [formatterLocaleIdentifier release];
+        formatterLocaleIdentifier = [localeIdentifier copy];
+    }
     return [formatter stringFromDate:date];
 }
 
@@ -336,10 +347,40 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 @end
 
+// 行展示数据：同一 clipping 的文本/副标题/时间/图标只计算一次，直到数据或外观缓存失效
+@interface BezelRowDisplayData : NSObject {
+@public
+    // 持有 clipping 防止对象释放后指针被复用导致缓存命中错误条目
+    PastePalClipping *clipping;
+    NSString *displayText;
+    NSString *subtitle;
+    NSString *timeText;
+    NSImage *icon;
+    BOOL isImage;
+}
+@end
+
+@implementation BezelRowDisplayData
+
+- (void)dealloc
+{
+    [clipping release];
+    [displayText release];
+    [subtitle release];
+    [timeText release];
+    [icon release];
+    [super dealloc];
+}
+
+@end
+
 // 子视图与窗口同文件，先声明窗口的内部方法，避免各自重复实现
 @interface BezelWindow () <NSSearchFieldDelegate, NSAnimationDelegate>
 - (void)layoutContent;
-- (void)rebuildContent;
+- (void)updateEmptyView;
+- (void)updateDocumentGeometry;
+- (BezelRowDisplayData *)rowDisplayDataForClipping:(PastePalClipping *)clipping;
+- (CGFloat)scrollOffsetForFirstVisibleIndex:(NSInteger)index;
 - (void)updateVisibleSlots;
 - (void)unbindSlot:(BezelSlotState *)slot;
 - (void)unbindAllSlots:(NSArray *)slots;
@@ -411,7 +452,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 @end
 
-// 根视图只负责在尺寸变化时回调窗口重新排版
+// 根视图负责空白处点击失焦与外观变化通知
 @interface BezelRootView : NSView {
     BezelWindow *owner;
 }
@@ -429,12 +470,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     // 点击浮窗空白处时搜索框应失焦，键盘操作回到列表
     [[self window] makeFirstResponder:nil];
     [super mouseDown:event];
-}
-
-- (void)layout
-{
-    [owner performSelector:@selector(layoutContent)];
-    [super layout];
 }
 
 - (void)viewDidChangeEffectiveAppearance
@@ -509,6 +544,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)setSelectedSegment:(NSInteger)selectedSegment
 {
+    // 内容刷新时筛选通常没变，值相同不触发重绘
+    if ([self selectedSegment] == selectedSegment) {
+        return;
+    }
     [super setSelectedSegment:selectedSegment];
     [self setNeedsDisplay:YES];
 }
@@ -645,6 +684,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSTextField *subtitleField; // 副行：文本为来源/类型/大小，图片为格式/大小
     NSTextField *timeField;
     NSTextField *starField;
+    BOOL starHidden;
     NSImageView *sourceIconView;
     NSImageView *thumbnailView;
     NSTrackingArea *trackingArea;
@@ -778,6 +818,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [starField setHidden:YES];
         [self addSubview:starField];
 
+        starHidden = YES;
         trackingEnabled = NO;
         [self updateWithOwner:aOwner
                         index:anIndex
@@ -787,7 +828,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                         query:aQuery
                      clipping:aClipping
            appearanceRevision:0];
-        // 初始视图还未绑定数据，首次绑定时必须重新应用一次高亮状态
+        // 初始视图还未绑定数据，首次绑定时必须重新应用一次高亮状态并完成布局
+        hasContentState = NO;
         hasAppliedHighlight = NO;
         hasLayout = NO;
     }
@@ -804,6 +846,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                clipping:(PastePalClipping *)aClipping
      appearanceRevision:(NSUInteger)revision
 {
+    // 收藏状态可能在同一 clipping 上原地变化，先同步星标显示
+    BOOL desiredStarHidden = !(aClipping != nil && [aClipping isFavorite]);
+    if (starHidden != desiredStarHidden) {
+        starHidden = desiredStarHidden;
+        [starField setHidden:desiredStarHidden];
+    }
+
     BOOL sameQuery = (query == aQuery) ||
         (query != nil && aQuery != nil && [query isEqualToString:aQuery]);
     BOOL sameClipping = (clipping == aClipping);
@@ -814,6 +863,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         if (appearanceRevision != revision) {
             appearanceRevision = revision;
             [self refreshAppearance];
+            return;
         }
         return;
     }
@@ -823,6 +873,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     BOOL queryChanged = !sameQuery;
     BOOL indexChanged = !sameIndex;
     BOOL optionsChanged = !sameOptions;
+    BOOL wasImage = (clipping != nil && [clipping isImage]);
 
     owner = aOwner;
     rowIndex = anIndex;
@@ -844,23 +895,24 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [thumbnailView setImage:nil];
     }
 
-    // 仅索引变化时不需要重算文本与图标；裁剪条件变化时补刷星标等静态字段
+    BOOL isImage = (clipping != nil && [clipping isImage]);
     if (clippingChanged || indexChanged) {
         if (rowIndex >= 0) {
             [sequenceField setStringValue:[NSString stringWithFormat:@"%ld", (long)(rowIndex + 1)]];
         } else {
             [sequenceField setStringValue:@""];
         }
-        [sourceIconView setImage:(clipping != nil ? BezelIconForBundleURL([clipping appBundleURL]) : nil)];
-        [subtitleField setStringValue:(clipping != nil ? BezelSubtitleForClipping(clipping) : @"")];
-        BOOL image = (clipping != nil && [clipping isImage]);
-        // 图片行两行信息都靠右；文本行保持左对齐
-        [subtitleField setAlignment:(image ? NSRightTextAlignment : NSLeftTextAlignment)];
-        [timeField setStringValue:(clipping != nil ? BezelTimeString([clipping timestamp]) : @"")];
-        // 收藏状态直接来自条目属性，不再依赖独立的收藏快照
-        [starField setHidden:!(clipping != nil && [clipping isFavorite])];
     }
-    if (clipping == nil || ![clipping isImage]) {
+    if (clippingChanged) {
+        // 文本、副标题、时间和来源图标从窗口级展示缓存读取，避免滚动/搜索时重复计算
+        BezelRowDisplayData *data = [owner rowDisplayDataForClipping:clipping];
+        [sourceIconView setImage:(data != nil ? data->icon : nil)];
+        [subtitleField setStringValue:(data != nil ? data->subtitle : @"")];
+        // 图片行两行信息都靠右；文本行保持左对齐
+        [subtitleField setAlignment:(isImage ? NSRightTextAlignment : NSLeftTextAlignment)];
+        [timeField setStringValue:(data != nil ? data->timeText : @"")];
+    }
+    if (clipping == nil || !isImage) {
         [thumbnailView setImage:nil];
     }
 
@@ -868,7 +920,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     if (!wasInitialized || clippingChanged || queryChanged || optionsChanged) {
         [self refreshAppearance];
     }
-    if (!wasInitialized || clippingChanged || indexChanged || optionsChanged) {
+    // 只有尺寸相关条件变化才触发重新布局：文本换文本、仅索引变化都不改变子视图 frame
+    if (!wasInitialized || optionsChanged || (clippingChanged && wasImage != isImage)) {
         [self setNeedsLayout:YES];
     }
 }
@@ -927,6 +980,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [thumbnailView setImage:nil];
     [timeField setStringValue:@""];
     [starField setHidden:YES];
+    starHidden = YES;
 
     [self setFrame:NSZeroRect];
     [self setNeedsLayout:YES];
@@ -942,22 +996,18 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [subtitleField setTextColor:secondary];
     [timeField setTextColor:secondary];
 
-    // 复用池新建行时还没有 clipping，先按空字符串渲染，避免 initWithString:nil
-    NSString *display;
-    if ([clipping isImage]) {
-        // 图片行第一行只显示尺寸，信息区靠右排列
-        display = BezelDimensionsStringForClipping(clipping);
-    } else {
-        display = [clipping bezelDisplayString];
-    }
+    // 复用槽位新建行时还没有 clipping，先按空字符串渲染，避免 initWithString:nil
+    BezelRowDisplayData *data = (owner != nil ? [owner rowDisplayDataForClipping:clipping] : nil);
+    NSString *display = (data != nil ? data->displayText : @"");
     if (display == nil) {
         display = @"";
     }
+    BOOL isImage = (data != nil && data->isImage);
 
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
     [paragraph setLineBreakMode:(truncationMode == 0 ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail)];
     // 图片行文字在缩略图右侧右对齐；文本行保持左对齐
-    [paragraph setAlignment:([clipping isImage] ? NSRightTextAlignment : NSLeftTextAlignment)];
+    [paragraph setAlignment:(isImage ? NSRightTextAlignment : NSLeftTextAlignment)];
     NSDictionary *baseAttributes = [NSDictionary dictionaryWithObjectsAndKeys:
                                     [NSFont systemFontOfSize:12.5], NSFontAttributeName,
                                     primary, NSForegroundColorAttributeName,
@@ -1024,7 +1074,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 // 选中：强调色填充 + 1pt 内侧描边；悬停：中性灰填充，无描边。
 // 淡入 120ms / 淡出 100ms，进入 ease-out、离开 ease-in；
-// 面板刚弹出时由 rebuildContent 走非动画路径，直接显示初始选中行。
+// 面板刚弹出时由首次 updateWithClippings 走非动画路径，直接显示初始选中行。
 - (void)applyHighlightAppearanceAnimated:(BOOL)animated
 {
     CALayer *layer = [self layer];
@@ -1288,7 +1338,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                         index:anIndex
                      clipping:aClipping
            appearanceRevision:0];
-        // 初始卡片还未绑定数据，首次绑定时必须重新应用一次高亮状态
+        // 初始卡片还未绑定数据，首次绑定时必须重新应用一次高亮状态并完成布局
+        hasContentState = NO;
         hasAppliedHighlight = NO;
         hasLayout = NO;
     }
@@ -1312,6 +1363,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         return;
     }
 
+    BOOL wasInitialized = hasContentState;
     owner = aOwner;
     itemIndex = anIndex;
     appearanceRevision = revision;
@@ -1324,7 +1376,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
     hasContentState = YES;
     [self applyHighlightAppearanceAnimated:NO];
-    [self setNeedsLayout:YES];
+    // 换图不改变卡片内部布局，只有首次绑定时需要标记 layout
+    if (!wasInitialized) {
+        [self setNeedsLayout:YES];
+    }
 }
 
 - (void)dealloc
@@ -1505,11 +1560,17 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSString *titleText;
     NSString *subtitleText;
     NSString *scopeText;
+    BOOL hasUpdateState;
+    NSInteger lastTotalCount;
+    PastePalBezelFilter lastFilter;
+    NSString *lastQuery;
+    NSInteger lastResultCount;
 }
 - (void)updateWithTotalCount:(NSInteger)totalCount
                       filter:(PastePalBezelFilter)filter
                        query:(NSString *)query
                  resultCount:(NSInteger)resultCount;
+- (void)invalidateUpdateCache;
 @end
 
 @implementation BezelEmptyView
@@ -1530,7 +1591,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [titleText release];
     [subtitleText release];
     [scopeText release];
+    [lastQuery release];
     [super dealloc];
+}
+
+- (void)invalidateUpdateCache
+{
+    hasUpdateState = NO;
 }
 
 - (void)updateWithTotalCount:(NSInteger)aTotalCount
@@ -1538,7 +1605,24 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                        query:(NSString *)aQuery
                  resultCount:(NSInteger)resultCount
 {
-    NSString *trimmed = [aQuery stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *normalizedQuery = aQuery ? aQuery : @"";
+    if (hasUpdateState &&
+        lastTotalCount == aTotalCount &&
+        lastFilter == aFilter &&
+        lastResultCount == resultCount &&
+        [lastQuery isEqualToString:normalizedQuery]) {
+        // 输入未变化时不重建本地化文案、不触发重绘（删除/收藏后常见）
+        return;
+    }
+    hasUpdateState = YES;
+    lastTotalCount = aTotalCount;
+    lastFilter = aFilter;
+    lastResultCount = resultCount;
+    NSString *copiedQuery = [normalizedQuery copy];
+    [lastQuery release];
+    lastQuery = copiedQuery;
+
+    NSString *trimmed = [normalizedQuery stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     NSString *newTitle = nil;
     NSString *newSubtitle = nil;
     NSString *newScope = nil;
@@ -2028,6 +2112,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [filterControl setLabel:BezelLocalized(@"bezel.filter.links", @"Links") forSegment:3];
         [filterControl setLabel:BezelLocalized(@"bezel.filter.favorites", @"★ Favorites") forSegment:4];
         [filterControl setSelectedSegment:0];
+        // 段宽固定，只在初始化时写一次，避免每次布局循环 5 次 setWidth
+        CGFloat segmentWidths[5] = { 44.0, 42.0, 50.0, 42.0, 82.0 };
+        for (NSInteger i = 0; i < 5; i++) {
+            [filterControl setWidth:segmentWidths[i] forSegment:i];
+        }
         [filterControl setTarget:self];
         [filterControl setAction:@selector(filterChanged:)];
         [rootView addSubview:filterControl];
@@ -2069,6 +2158,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         previewView = [[BezelPreviewView alloc] initWithFrame:NSZeroRect];
         [previewView setHidden:YES];
         [rootView addSubview:previewView];
+
+        // 行展示数据缓存需在槽位创建前就绪，供行视图首次绑定读取
+        displayCache = [[NSCache alloc] init];
+        [displayCache setCountLimit:256];
+        [displayCache setTotalCostLimit:4 * 1024 * 1024];
 
         // 固定槽位只创建一次：列表 18 行、网格 14 卡片；之后只改绑定与 frame
         listSlotBindings = [[NSMutableArray alloc] initWithCapacity:PastePalBezelListSlotCapacity];
@@ -2114,7 +2208,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         updatingVisibleSlots = NO;
 
         [self applyWindowAppearance];
-        [self relayoutAndRebuild];
+        [self layoutContent];
     }
     return self;
 }
@@ -2141,6 +2235,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [clippings release];
     [listSlotBindings release];
     [gridSlotBindings release];
+    [displayCache release];
     [query release];
     [super dealloc];
 }
@@ -2165,6 +2260,76 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 #pragma mark - 对外状态
 
+// 行展示数据缓存：text 首行、副标题（含字节数/链接/格式）、时间与来源图标按 clipping 缓存，
+// 数据刷新、主题/偏好变化或窗口重置时清空
+- (BezelRowDisplayData *)rowDisplayDataForClipping:(PastePalClipping *)clipping
+{
+    if (clipping == nil) {
+        return nil;
+    }
+    if (displayCache == nil) {
+        displayCache = [[NSCache alloc] init];
+        [displayCache setCountLimit:256];
+        [displayCache setTotalCostLimit:4 * 1024 * 1024];
+    }
+    NSValue *key = [NSValue valueWithPointer:clipping];
+    BezelRowDisplayData *data = [displayCache objectForKey:key];
+    if (data != nil && data->clipping == clipping) {
+        return data;
+    }
+
+    data = [[BezelRowDisplayData alloc] init];
+    data->clipping = [clipping retain];
+    data->isImage = [clipping isImage];
+    NSString *display = data->isImage ? BezelDimensionsStringForClipping(clipping)
+                                      : [clipping bezelDisplayString];
+    data->displayText = [(display != nil ? display : @"") copy];
+    data->subtitle = [BezelSubtitleForClipping(clipping) copy];
+    data->timeText = [BezelTimeString([clipping timestamp]) copy];
+    data->icon = [BezelIconForBundleURL([clipping appBundleURL]) retain];
+
+    NSUInteger cost = 64
+        + [data->displayText length] * 2
+        + [data->subtitle length] * 2
+        + [data->timeText length] * 2;
+    [displayCache setObject:data forKey:key cost:cost];
+    return [data autorelease];
+}
+
+- (void)updateEmptyView
+{
+    [emptyView updateWithTotalCount:totalCount
+                              filter:filter
+                               query:query
+                         resultCount:(NSInteger)[clippings count]];
+}
+
+// 计算按当前首条可见索引应滚动到的偏移（已夹取到文档范围内）
+- (CGFloat)scrollOffsetForFirstVisibleIndex:(NSInteger)index
+{
+    NSInteger count = (NSInteger)[clippings count];
+    if (count == 0) {
+        return 0.0;
+    }
+    NSInteger clamped = index;
+    if (clamped < 0) {
+        clamped = 0;
+    } else if (clamped >= count) {
+        clamped = count - 1;
+    }
+    CGFloat offset = 0.0;
+    if (showingGrid) {
+        offset = [PastePalBezelViewport gridScrollOffsetForIndex:clamped
+                                                     cardHeight:[self gridCardHeight]];
+    } else {
+        offset = [PastePalBezelViewport listScrollOffsetForIndex:clamped rowHeight:BezelRowHeight()];
+    }
+    NSClipView *clipView = [scrollView contentView];
+    return [PastePalBezelViewport clampedScrollOffset:offset
+                                       documentHeight:NSHeight([documentView frame])
+                                       viewportHeight:NSHeight([clipView bounds])];
+}
+
 - (void)resetForDisplay
 {
     suppressSearchNotifications = YES;
@@ -2182,25 +2347,33 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     selectedIndex = NSNotFound;
     totalCount = 0;
     previewVisible = NO;
+    previewClosing = NO;
+    [self stopPreviewFrameAnimation];
     [previewView setHidden:YES];
+    [previewView updateWithImage:nil text:nil details:nil title:nil favorite:NO];
     [filterControl setSelectedSegment:0];
 
     [clippings release];
     clippings = [[NSArray alloc] init];
-
     showingGrid = NO;
+    didLayoutOnce = NO;
+    [displayCache removeAllObjects];
+
+    // 轻量重置：只清状态、解绑槽位并归零滚动，不重建内容也不触发布局；
+    // 随后 showBezel 的首次 refreshBezelFromModel 会在窗口显示前完成唯一一次首屏绑定
     BOOL previousSuppress = suppressSlotUpdates;
     suppressSlotUpdates = YES;
-    [self applyDesiredWindowSize];
-    [self rebuildContent];
-    [self layoutContent];
+    [self unbindAllSlots:listSlotBindings];
+    [self unbindAllSlots:gridSlotBindings];
+    [listSlotContainer setFrame:NSZeroRect];
+    [gridSlotContainer setFrame:NSZeroRect];
     [[scrollView contentView] scrollToPoint:NSMakePoint(0.0, 0.0)];
     [scrollView reflectScrolledClipView:[scrollView contentView]];
     suppressSlotUpdates = previousSuppress;
-    if (!previousSuppress) {
-        [self updateVisibleSlots];
-        [self updateScrollIndicator];
-    }
+    hasLayoutCache = NO;
+    hasScrollIndicatorGeometry = NO;
+    hasLastScrollIndicatorFrame = NO;
+    [self hideScrollIndicatorImmediately];
 }
 
 - (void)updateWithClippings:(NSArray *)newClippings
@@ -2209,13 +2382,28 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                      filter:(PastePalBezelFilter)newFilter
                  totalCount:(NSInteger)newTotalCount
 {
+    [self updateWithClippings:newClippings
+                selectedIndex:newSelectedIndex
+                        query:newQuery
+                       filter:newFilter
+                   totalCount:newTotalCount
+            firstVisibleIndex:NSNotFound];
+}
+
+- (void)updateWithClippings:(NSArray *)newClippings
+              selectedIndex:(NSInteger)newSelectedIndex
+                      query:(NSString *)newQuery
+                     filter:(PastePalBezelFilter)newFilter
+                 totalCount:(NSInteger)newTotalCount
+          firstVisibleIndex:(NSInteger)firstVisibleIndex
+{
     NSString *normalizedQuery = newQuery ? newQuery : @"";
     BOOL queryChanged = ![query isEqualToString:normalizedQuery];
     BOOL filterChanged = (filter != newFilter);
     BOOL gridChanged = (showingGrid != (newFilter == PastePalBezelFilterImages && [normalizedQuery length] == 0));
     BOOL resetScroll = queryChanged || filterChanged || gridChanged || !didLayoutOnce;
     if (queryChanged) {
-        // 查询变化后命中高亮必须重新计算，版本号递增让槽位走重新绑定
+        // 查询变化后命中高亮必须重新计算，版本号递增让已绑定槽位原地刷新查询
         queryRevision += 1;
     }
 
@@ -2249,30 +2437,84 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         selectedIndex = newSelectedIndex;
     }
 
-    // 批量刷新期间抑制滚动/布局回调里的中间绑定，结束后统一同步一次槽位
+    [self updateEmptyView];
+
+    // 单次批处理：字段/空状态就绪后更新窗口尺寸与布局、文档几何，再一次性落到最终滚动偏移
     BOOL previousSuppress = suppressSlotUpdates;
     suppressSlotUpdates = YES;
     [self applyDesiredWindowSize];
 
     CGFloat savedOffset = NSMinY([[scrollView contentView] bounds]);
-    [self rebuildContent];
-    if (!resetScroll) {
-        NSClipView *clipView = [scrollView contentView];
-        CGFloat maxOffset = MAX(0.0, NSHeight([documentView frame]) - NSHeight([clipView bounds]));
-        CGFloat offset = MIN(MAX(0.0, savedOffset), maxOffset);
-        [clipView scrollToPoint:NSMakePoint(0.0, offset)];
-        [scrollView reflectScrolledClipView:clipView];
-    } else {
-        [[scrollView contentView] scrollToPoint:NSMakePoint(0.0, 0.0)];
-        [scrollView reflectScrolledClipView:[scrollView contentView]];
+    [self updateDocumentGeometry];
+
+    NSClipView *clipView = [scrollView contentView];
+    CGFloat viewportHeight = NSHeight([clipView bounds]);
+    CGFloat documentHeight = NSHeight([documentView frame]);
+    BOOL hasTargetFirstVisible = (firstVisibleIndex != NSNotFound);
+    CGFloat targetOffset = 0.0;
+    if (hasTargetFirstVisible) {
+        // 与旧实现 refresh 后再 scrollToFirstVisibleIndex 的最终偏移完全一致
+        targetOffset = (count > 0 ? [self scrollOffsetForFirstVisibleIndex:firstVisibleIndex] : 0.0);
+    } else if (!resetScroll) {
+        targetOffset = [PastePalBezelViewport clampedScrollOffset:savedOffset
+                                                   documentHeight:documentHeight
+                                                   viewportHeight:viewportHeight];
     }
-    [self scrollSelectedIntoView];
+    [clipView scrollToPoint:NSMakePoint(0.0, targetOffset)];
+    [scrollView reflectScrolledClipView:clipView];
+    if (!hasTargetFirstVisible) {
+        [self scrollSelectedIntoView];
+    }
     suppressSlotUpdates = previousSuppress;
     if (!previousSuppress) {
         [self updateVisibleSlots];
         [self updateScrollIndicator];
     }
     didLayoutOnce = YES;
+}
+
+// 按当前模式/条目数更新文档高度、容器 frame 与滚动/空状态可见性；不更新空状态文案也不同步槽位
+- (void)updateDocumentGeometry
+{
+    NSInteger count = (NSInteger)[clippings count];
+    BOOL wantsGrid = showingGrid;
+    NSArray *activeSlots = wantsGrid ? gridSlotBindings : listSlotBindings;
+    NSArray *inactiveSlots = wantsGrid ? listSlotBindings : gridSlotBindings;
+    NSView *activeContainer = wantsGrid ? gridSlotContainer : listSlotContainer;
+    NSView *inactiveContainer = wantsGrid ? listSlotContainer : gridSlotContainer;
+
+    // 模式切换只解绑非活动容器并收成零尺寸，不增删子视图也不使用 setHidden
+    [self unbindAllSlots:inactiveSlots];
+    [inactiveContainer setFrame:NSZeroRect];
+
+    if (count == 0) {
+        [self unbindAllSlots:activeSlots];
+        [activeContainer setFrame:NSZeroRect];
+        [scrollView setHidden:YES];
+        [emptyView setHidden:NO];
+        [documentView setFrame:NSMakeRect(0.0, 0.0, [self mainWidth], 0.0)];
+        return;
+    }
+
+    [scrollView setHidden:NO];
+    [emptyView setHidden:YES];
+
+    CGFloat mainWidth = [self mainWidth];
+    CGFloat viewportHeight = [self listViewportHeight];
+    CGFloat documentHeight = 0.0;
+    if (wantsGrid) {
+        CGFloat cardHeight = [self gridCardHeight];
+        documentHeight = [PastePalBezelViewport gridDocumentHeightForCount:count
+                                                                 cardHeight:cardHeight
+                                                             viewportHeight:viewportHeight];
+    } else {
+        CGFloat rowHeight = BezelRowHeight();
+        documentHeight = [PastePalBezelViewport listDocumentHeightForCount:count
+                                                                 rowHeight:rowHeight
+                                                            viewportHeight:viewportHeight];
+    }
+    [documentView setFrame:NSMakeRect(0.0, 0.0, mainWidth, documentHeight)];
+    [activeContainer setFrame:[documentView bounds]];
 }
 
 - (void)setSelectedIndex:(NSInteger)newIndex
@@ -2369,24 +2611,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     if ([clippings count] == 0) {
         return;
     }
-    if (index < 0) {
-        index = 0;
-    }
-    if (index >= (NSInteger)[clippings count]) {
-        index = (NSInteger)[clippings count] - 1;
-    }
-
-    CGFloat offset = 0.0;
-    if (showingGrid) {
-        offset = [PastePalBezelViewport gridScrollOffsetForIndex:index
-                                                     cardHeight:[self gridCardHeight]];
-    } else {
-        offset = [PastePalBezelViewport listScrollOffsetForIndex:index rowHeight:BezelRowHeight()];
-    }
+    CGFloat offset = [self scrollOffsetForFirstVisibleIndex:index];
     NSClipView *clipView = [scrollView contentView];
-    offset = [PastePalBezelViewport clampedScrollOffset:offset
-                                         documentHeight:NSHeight([documentView frame])
-                                         viewportHeight:NSHeight([clipView bounds])];
     BOOL previousSuppress = suppressSlotUpdates;
     suppressSlotUpdates = YES;
     [clipView scrollToPoint:NSMakePoint(0.0, offset)];
@@ -2513,8 +2739,9 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [previewView setHidden:YES];
         [previewView updateWithImage:nil text:nil details:nil title:nil favorite:NO];
     }
-    [self rebuildContent];
+    // 预览开合不重建列表：frame 已按目标尺寸布局，只需同步文档高度与最终选中项位置
     [self layoutContent];
+    [self updateDocumentGeometry];
     [self scrollSelectedIntoView];
     suppressSlotUpdates = previousSuppress;
     if (!previousSuppress) {
@@ -2559,7 +2786,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     if (!NSEqualRects([self frame], target)) {
         [self setFrame:target display:YES];
     }
-    [self relayoutAndRebuild];
+    [self layoutContent];
 }
 
 - (void)applyDesiredWindowSizeAnimated:(BOOL)animated
@@ -2619,12 +2846,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 {
     // 行密度/显示选项变化后槽位需要重新按最新偏好绑定
     preferenceRevision += 1;
-    // 行密度变化会影响搜索态高度，先按最新行高重算窗口
+    [displayCache removeAllObjects];
+    [emptyView invalidateUpdateCache];
+    // 行密度变化会影响搜索态高度，先按最新行高重算窗口，再更新文档高度与选中滚动
     BOOL previousSuppress = suppressSlotUpdates;
     suppressSlotUpdates = YES;
     [self applyDesiredWindowSize];
-    [self rebuildContent];
-    [self layoutContent];
+    [self updateDocumentGeometry];
     [self scrollSelectedIntoView];
     suppressSlotUpdates = previousSuppress;
     if (!previousSuppress) {
@@ -2656,13 +2884,32 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     // 指示条只在列表区内浮动：上下各留 6pt，高度随可见比例变化
     CGFloat contentHeight = MAX(0.0, NSHeight([rootView bounds]) - PastePalBezelHeaderHeight);
     CGFloat trackHeight = MAX(0.0, contentHeight - 12.0);
-    CGFloat thumbHeight = MAX(24.0, trackHeight * viewport / documentHeight);
-    thumbHeight = MIN(thumbHeight, trackHeight);
+    CGFloat x = [self mainWidth] - 6.0;
+    // 只有几何输入变化时才重算 thumb 高度；滚动过程只更新 y 位置
+    if (!hasScrollIndicatorGeometry ||
+        scrollIndicatorX != x ||
+        scrollIndicatorTrackHeight != trackHeight ||
+        scrollIndicatorDocumentHeight != documentHeight ||
+        scrollIndicatorViewportHeight != viewport) {
+        CGFloat thumbHeight = MAX(24.0, trackHeight * viewport / documentHeight);
+        thumbHeight = MIN(thumbHeight, trackHeight);
+        scrollIndicatorX = x;
+        scrollIndicatorTrackHeight = trackHeight;
+        scrollIndicatorThumbHeight = thumbHeight;
+        scrollIndicatorDocumentHeight = documentHeight;
+        scrollIndicatorViewportHeight = viewport;
+        hasScrollIndicatorGeometry = YES;
+    }
     CGFloat offset = NSMinY([clipView bounds]);
     CGFloat progress = (documentHeight > viewport) ? offset / (documentHeight - viewport) : 0.0;
     progress = MAX(0.0, MIN(1.0, progress));
-    CGFloat y = 6.0 + (trackHeight - thumbHeight) * (1.0 - progress);
-    [scrollIndicator setFrame:NSMakeRect([self mainWidth] - 6.0, y, 3.0, thumbHeight)];
+    CGFloat y = 6.0 + (scrollIndicatorTrackHeight - scrollIndicatorThumbHeight) * (1.0 - progress);
+    NSRect frame = NSMakeRect(scrollIndicatorX, y, 3.0, scrollIndicatorThumbHeight);
+    if (!hasLastScrollIndicatorFrame || !NSEqualRects(lastScrollIndicatorFrame, frame)) {
+        lastScrollIndicatorFrame = frame;
+        hasLastScrollIndicatorFrame = YES;
+        [scrollIndicator setFrame:frame];
+    }
 }
 
 - (void)revealScrollIndicator
@@ -2771,6 +3018,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     applyingAppearance = YES;
     [self applyWindowAppearance];
     [self refreshStaticThemeColors];
+    // 主题切换后清空行展示缓存，颜色类派生数据按新主题重新生成
+    [displayCache removeAllObjects];
     // 主题切换只刷新已绑定槽位的高亮/文字颜色，不重建视图对象
     appearanceRevision += 1;
     [self updateVisibleSlots];
@@ -2798,17 +3047,27 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
 }
 
-- (void)relayoutAndRebuild
-{
-    [rootView setNeedsLayout:YES];
-    [self layoutContent];
-}
-
 - (void)layoutContent
 {
     NSRect bounds = [rootView bounds];
     CGFloat height = bounds.size.height;
+    CGFloat width = bounds.size.width;
     CGFloat mainWidth = [self mainWidth];
+    BOOL previewShown = (previewVisible || previewClosing);
+
+    // 预览纯宽度动画期间 mainWidth/height/previewShown 不变，可跳过逐帧全量布局
+    if (hasLayoutCache &&
+        cachedLayoutHeight == height &&
+        cachedLayoutMainWidth == mainWidth &&
+        cachedLayoutPreviewShown == previewShown &&
+        (previewShown || cachedLayoutWidth == width)) {
+        return;
+    }
+    hasLayoutCache = YES;
+    cachedLayoutHeight = height;
+    cachedLayoutWidth = width;
+    cachedLayoutMainWidth = mainWidth;
+    cachedLayoutPreviewShown = previewShown;
 
     [effectView setFrame:bounds];
     [backgroundView setFrame:bounds];
@@ -2823,10 +3082,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     CGFloat searchWidth = MAX(120.0, filterX - searchX - 14.0);
     [searchField setFrame:NSMakeRect(searchX, headerBottom + 20.0, searchWidth, 32.0)];
     [filterControl setFrame:NSMakeRect(filterX, headerBottom + 21.0, filterTotalWidth, 30.0)];
-    CGFloat segmentWidths[5] = { 44.0, 42.0, 50.0, 42.0, 82.0 };
-    for (NSInteger i = 0; i < 5; i++) {
-        [filterControl setWidth:segmentWidths[i] forSegment:i];
-    }
 
     // 没有底栏，列表与空状态一直铺到窗口底部
     CGFloat contentHeight = height - PastePalBezelHeaderHeight;
@@ -2836,17 +3091,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [previewView setFrame:NSMakeRect(mainWidth, 0.0, PastePalBezelPreviewWidth, height)];
     [previewView setHidden:!(previewVisible || previewClosing)];
 
-    // 活动容器始终铺满 documentView，非活动容器收成零尺寸避免旧模式槽位可见
-    if (documentView != nil && listSlotContainer != nil && gridSlotContainer != nil) {
-        NSRect containerFrame = ([clippings count] > 0 ? [documentView bounds] : NSZeroRect);
-        if (showingGrid) {
-            [gridSlotContainer setFrame:containerFrame];
-            [listSlotContainer setFrame:NSZeroRect];
-        } else {
-            [listSlotContainer setFrame:containerFrame];
-            [gridSlotContainer setFrame:NSZeroRect];
-        }
-    }
+    // 容器 frame 由 updateDocumentGeometry 随文档尺寸/模式统一维护
     [self updateScrollIndicator];
 }
 
@@ -2980,21 +3225,37 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         BOOL inViewport = (index >= visibleStart && index < visibleEnd);
         BOOL favorite = [item isFavorite];
 
-        // 绑定未变化时跳过所有文本/图标重算，只同步选中、外观与视口状态
-        BOOL sameBinding = (slot->boundIndex == index &&
-                            slot->clipping == item &&
-                            slot->queryRevision == queryRevision &&
-                            (wantsGrid || (slot->preferenceRevision == preferenceRevision &&
-                                           slot->favorite == favorite)));
-        if (sameBinding) {
+        // 同一个 clipping 仍绑定在原索引与原槽位时，只原地同步查询词/偏好/收藏/外观变化，
+        // 不解绑、不重载缩略图；文本展示数据由窗口级缓存保证无需重复计算
+        BOOL sameItem = (slot->boundIndex == index && slot->clipping == item);
+        if (sameItem) {
             NSView *view = slot->view;
-            if (slot->appearanceRevision != appearanceRevision) {
-                slot->appearanceRevision = appearanceRevision;
-                if (wantsGrid) {
+            BOOL queryStale = (slot->queryRevision != queryRevision);
+            BOOL preferenceStale = !wantsGrid &&
+                (slot->preferenceRevision != preferenceRevision || slot->favorite != favorite);
+            BOOL appearanceStale = (slot->appearanceRevision != appearanceRevision);
+            if (wantsGrid) {
+                slot->queryRevision = queryRevision;
+                if (appearanceStale) {
+                    slot->appearanceRevision = appearanceRevision;
                     [(BezelGridItemView *)view refreshAppearanceWithRevision:appearanceRevision];
-                } else {
-                    [(BezelRowView *)view refreshAppearanceWithRevision:appearanceRevision];
                 }
+            } else if (preferenceStale || queryStale) {
+                slot->queryRevision = queryRevision;
+                slot->preferenceRevision = preferenceRevision;
+                slot->appearanceRevision = appearanceRevision;
+                slot->favorite = favorite;
+                [(BezelRowView *)view updateWithOwner:self
+                                                index:index
+                                              compact:compact
+                                       truncationMode:truncationMode
+                                       showSourceIcon:showIcon
+                                                query:query
+                                             clipping:item
+                                   appearanceRevision:appearanceRevision];
+            } else if (appearanceStale) {
+                slot->appearanceRevision = appearanceRevision;
+                [(BezelRowView *)view refreshAppearanceWithRevision:appearanceRevision];
             }
             // 窗口宽度等几何变化后 frame 可能不同，逐槽位比较后再写入
             NSRect targetFrame = NSZeroRect;
@@ -3093,60 +3354,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         } else {
             [(BezelRowView *)slot->view setSelected:selectedNow animated:animated];
         }
-    }
-}
-
-- (void)rebuildContent
-{
-    NSInteger count = (NSInteger)[clippings count];
-    [emptyView updateWithTotalCount:totalCount filter:filter query:query resultCount:count];
-
-    BOOL wantsGrid = showingGrid;
-    NSArray *activeSlots = wantsGrid ? gridSlotBindings : listSlotBindings;
-    NSArray *inactiveSlots = wantsGrid ? listSlotBindings : gridSlotBindings;
-    NSView *activeContainer = wantsGrid ? gridSlotContainer : listSlotContainer;
-    NSView *inactiveContainer = wantsGrid ? listSlotContainer : gridSlotContainer;
-
-    // 模式切换只解绑非活动容器并收成零尺寸，不增删子视图也不使用 setHidden
-    [self unbindAllSlots:inactiveSlots];
-    [inactiveContainer setFrame:NSZeroRect];
-
-    if (count == 0) {
-        [self unbindAllSlots:activeSlots];
-        [activeContainer setFrame:NSZeroRect];
-        [scrollView setHidden:YES];
-        [emptyView setHidden:NO];
-        [documentView setFrame:NSMakeRect(0.0, 0.0, [self mainWidth], 0.0)];
-        if (!suppressSlotUpdates) {
-            [self updateVisibleSlots];
-            [self updateScrollIndicator];
-        }
-        return;
-    }
-
-    [scrollView setHidden:NO];
-    [emptyView setHidden:YES];
-
-    CGFloat mainWidth = [self mainWidth];
-    CGFloat viewportHeight = [self listViewportHeight];
-    CGFloat documentHeight = 0.0;
-    if (wantsGrid) {
-        CGFloat cardHeight = [self gridCardHeight];
-        documentHeight = [PastePalBezelViewport gridDocumentHeightForCount:count
-                                                                 cardHeight:cardHeight
-                                                             viewportHeight:viewportHeight];
-    } else {
-        CGFloat rowHeight = BezelRowHeight();
-        documentHeight = [PastePalBezelViewport listDocumentHeightForCount:count
-                                                                 rowHeight:rowHeight
-                                                            viewportHeight:viewportHeight];
-    }
-    [documentView setFrame:NSMakeRect(0.0, 0.0, mainWidth, documentHeight)];
-    [activeContainer setFrame:[documentView bounds]];
-
-    if (!suppressSlotUpdates) {
-        [self updateVisibleSlots];
-        [self updateScrollIndicator];
     }
 }
 

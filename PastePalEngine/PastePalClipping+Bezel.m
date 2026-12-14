@@ -9,21 +9,10 @@
 
 #import "PastePalClipping+Bezel.h"
 
-// 把连续空白（含制表符）折叠成单个空格，保留中英文之间的可读间距
-static NSString *PastePalCollapseWhitespace(NSString *text)
-{
-    NSArray *parts = [text componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    NSMutableArray *nonEmpty = [NSMutableArray arrayWithCapacity:[parts count]];
-    for (NSString *part in parts) {
-        if ([part length] > 0) {
-            [nonEmpty addObject:part];
-        }
-    }
-    return [nonEmpty componentsJoinedByString:@" "];
-}
-
 @implementation PastePalClipping (Bezel)
 
+// 单次扫描取首行：按行跳过纯空白行，行内连续空白折叠为一个空格；
+// 已找到首行后一旦后续出现任意可见字符就补 "…" 并提前结束
 - (NSString *)bezelDisplayString
 {
     if ([self isImage]) {
@@ -31,34 +20,62 @@ static NSString *PastePalCollapseWhitespace(NSString *text)
     }
 
     NSString *contents = [self contents];
-    if ([contents length] == 0) {
+    NSUInteger length = [contents length];
+    if (length == 0) {
         return @"";
     }
 
-    // 逐行寻找第一条有内容的行；纯空白行跳过，避免行视图出现空白条目
-    NSArray *lines = [contents componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-    NSString *firstLine = nil;
-    NSUInteger firstIndex = NSNotFound;
-    for (NSUInteger i = 0; i < [lines count]; i++) {
-        NSString *folded = PastePalCollapseWhitespace([lines objectAtIndex:i]);
-        if ([folded length] > 0) {
-            firstLine = folded;
-            firstIndex = i;
-            break;
+    static NSCharacterSet *whitespaceSet = nil;
+    static NSCharacterSet *newlineSet = nil;
+    static NSCharacterSet *breakSet = nil;
+    if (breakSet == nil) {
+        whitespaceSet = [[NSCharacterSet whitespaceCharacterSet] retain];
+        newlineSet = [[NSCharacterSet newlineCharacterSet] retain];
+        NSMutableCharacterSet *unionSet = [whitespaceSet mutableCopy];
+        [unionSet formUnionWithCharacterSet:newlineSet];
+        breakSet = [unionSet copy];
+        [unionSet release];
+    }
+
+    NSMutableString *firstLine = nil;
+    BOOL firstLineEnded = NO;
+    NSUInteger location = 0;
+    while (location < length) {
+        NSRange searchRange = NSMakeRange(location, length - location);
+        NSRange breakRange = [contents rangeOfCharacterFromSet:breakSet options:0 range:searchRange];
+        NSUInteger chunkEnd = (breakRange.location == NSNotFound) ? length : breakRange.location;
+        if (chunkEnd > location) {
+            if (firstLineEnded) {
+                // 首行之后又出现可见内容，直接补省略号结束，无需继续扫描剩余文本
+                NSString *result = [firstLine stringByAppendingString:@"…"];
+                [firstLine release];
+                return result;
+            }
+            if (firstLine == nil) {
+                firstLine = [[NSMutableString alloc] initWithCapacity:chunkEnd - location];
+            } else if ([firstLine length] > 0) {
+                // 同一行内被空白分隔的片段折叠为单个空格
+                [firstLine appendString:@" "];
+            }
+            [firstLine appendString:[contents substringWithRange:NSMakeRange(location, chunkEnd - location)]];
+            location = chunkEnd;
+            if (location >= length) {
+                break;
+            }
+        }
+
+        unichar ch = [contents characterAtIndex:location];
+        BOOL isNewline = [newlineSet characterIsMember:ch];
+        location += 1;
+        if (isNewline && firstLine != nil && [firstLine length] > 0) {
+            firstLineEnded = YES;
         }
     }
+
     if (firstLine == nil) {
         return @"";
     }
-
-    // 首行之后还有内容时补省略号，提示这是多行文本；
-    // 单行文本保持原样，长文本仍交给行视图做尾部/中间截断
-    for (NSUInteger i = firstIndex + 1; i < [lines count]; i++) {
-        if ([PastePalCollapseWhitespace([lines objectAtIndex:i]) length] > 0) {
-            return [firstLine stringByAppendingString:@"…"];
-        }
-    }
-    return firstLine;
+    return [firstLine autorelease];
 }
 
 - (BOOL)isLink
