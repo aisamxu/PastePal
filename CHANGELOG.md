@@ -3,6 +3,16 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- The bezel returns to the two-line list from the design: a primary line, a
+  source/kind/size line, a 60 × 36 thumbnail before the timestamp, the
+  favorites star, and the footer item count. The selected row is a full-width
+  low-saturation blue gradient again, and the Images filter uses a two-column
+  grid.
+
 ## 1.3.1 - 2026-12-14
 
 ### Changed

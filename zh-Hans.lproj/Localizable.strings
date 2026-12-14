@@ -16,6 +16,8 @@
 "bezel.filter.images" = "图片";
 "bezel.filter.links" = "链接";
 "bezel.filter.favorites" = "★ 收藏";
+"bezel.subtitle.text" = "文本";
+"bezel.subtitle.link" = "链接";
 "bezel.preview.paste" = "粘贴";
 "bezel.preview.favorite" = "收藏";
 "bezel.preview.delete" = "删除";

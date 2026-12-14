@@ -164,32 +164,34 @@ Fixed sizes keep layout deterministic:
 
 | State | Size |
 | --- | --- |
-| List | 600 × 642 |
-| Search with results | 600 × 438 |
-| Search with no results | 600 × 302 |
-| Image preview open | 888 × 642 (600 list + 288 preview) |
+| List | 872 × 642 |
+| Search with results | 872 × 438 |
+| Search with no results | 872 × 302 |
+| Image grid | 872 × 642 |
+| Image preview open | 1120 × 642 (800 list + 320 preview) |
 
 The layout consists of a 72-point header (brand, search field, five-segment
-filter: All, Text, Images, Links, ★ Favorites) and a scrolling list; there is
-no footer. The list is an `NSScrollView` with a flipped document view and
-manually laid-out `BezelRowView` rows (51 points comfortable, 43 compact).
+filter: All, Text, Images, Links, ★ Favorites), a scrolling list, and a
+44-point footer that shows the visible item count. The list is an
+`NSScrollView` with a flipped document view and manually laid-out
+`BezelRowView` rows (51 points comfortable, 43 compact).
 Row views are pooled and updated in place rather than recreated on every
 rebuild: removing views from a window leaves AppKit layout and tracking
 helpers holding them, so search and refresh used to increase memory with each
 pass. Hidden pool rows stay in the document view until a later rebuild needs
-them again.
-Text rows show an index, an optional source-app icon, an elastic single-line
-display string, and a timestamp. Multi-line text ends the first line with an
+them again. Image-grid cards use the same pooling through a separate pool.
+Text rows show an index, an optional source-app icon, a primary line, and a
+secondary line with the source app, kind (Text/Link), and byte size. Image
+rows show the image description on the primary line, format and size on the
+secondary line, and a 60 × 36 thumbnail before the timestamp. A favorite star
+appears under the timestamp. Multi-line text ends the first line with an
 ellipsis so it is clear that more content follows. The system scroller is
 hidden and a 3-point custom indicator is drawn at the right edge.
 
-Image entries use the same single-column list. Their row height is one to
-three standard rows depending on the aspect ratio (wide images one row, square
-images two, tall images three), plus a 16-point metadata line underneath the
-image showing dimensions, format, and byte size. Because image rows vary in
-height, `firstVisibleIndex` compares row frames with the scroll offset instead
-of dividing by a fixed row height. Space opens the side preview, which shows
-the full image and metadata plus Paste/Favorite/Delete buttons.
+The Images filter switches to a two-column grid of 240-point cards; each card
+shows the thumbnail, a timestamp in the top-right corner, and a low-saturation
+blue outline when selected. Space opens the side preview, which shows the full
+image and metadata plus Paste/Favorite/Delete buttons.
 
 ### Model and navigation
 

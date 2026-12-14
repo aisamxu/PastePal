@@ -198,6 +198,18 @@
     return clippingStore == favoritesStore;
 }
 
+-(NSArray *)favoritesClippings
+{
+    if ( ! favoritesStore ) {
+        return [NSArray array];
+    }
+    int count = [favoritesStore jcListCount];
+    if ( count <= 0 ) {
+        return [NSArray array];
+    }
+    return [favoritesStore previousClippings:count containing:nil];
+}
+
 -(void)switchToFavoritesStore
 {
     stashedStore = clippingStore;

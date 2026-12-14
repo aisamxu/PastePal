@@ -1404,6 +1404,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     NSUInteger modifiers = [theEvent modifierFlags];
     NSString *characters = [theEvent charactersIgnoringModifiers];
     unichar pressed = ([characters length] > 0) ? [characters characterAtIndex:0] : 0;
+    // 图片网格两列并排，上下键按网格行跳两步
+    NSInteger verticalStep = [bezel isShowingImageGrid] ? 2 : 1;
     // 「循环浮窗」偏好：上下键在首尾循环；翻页仍按页夹取，避免位置难以预期
     BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
 
@@ -1432,11 +1434,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             break;
         case NSUpArrowFunctionKey:
         case 0x6B: // k
-            [self moveSelectionByItems:-1 wrap:wrapsAround];
+            [self moveSelectionByItems:-verticalStep wrap:wrapsAround];
             break;
         case NSDownArrowFunctionKey:
         case 0x6A: // j
-            [self moveSelectionByItems:1 wrap:wrapsAround];
+            [self moveSelectionByItems:verticalStep wrap:wrapsAround];
             break;
         case NSLeftArrowFunctionKey:
             // 左右键切换筛选：全部 → 文本 → 图片 → 链接 → 收藏
@@ -1642,8 +1644,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)bezelSearchMoveBy:(NSInteger)delta
 {
+    NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
     BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
-    [self moveSelectionByItems:(delta > 0 ? 1 : -1) wrap:wrapsAround];
+    [self moveSelectionByItems:(delta > 0 ? step : -step) wrap:wrapsAround];
 }
 
 - (void)bezelSearchPageBy:(NSInteger)pages
@@ -1772,11 +1775,6 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         [parts addObject:[formatter stringFromByteCount:[clipping imageByteSize]]];
     }
     return parts;
-}
-
-- (NSString *)bezelImageInfoForClipping:(PastePalClipping *)clipping
-{
-    return [[self imageMetadataPartsForClipping:clipping] componentsJoinedByString:@" · "];
 }
 
 - (NSArray *)previewDetailsForClipping:(PastePalClipping *)clipping
@@ -1916,6 +1914,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         return;
     }
     [bezel updateWithClippings:[bezelModel filteredClippings]
+                     favorites:[pastePalOperator favoritesClippings]
                  selectedIndex:[bezelModel selectedIndex]
                          query:[bezelModel query]
                         filter:[bezelModel filter]
@@ -2015,8 +2014,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		}
 		[self showBezel];
 	} else {
+        NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
         BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
-        [self moveSelectionByItems:1 wrap:wrapsAround];
+        [self moveSelectionByItems:step wrap:wrapsAround];
 	}
 }
 
