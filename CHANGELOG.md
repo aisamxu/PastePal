@@ -7,8 +7,8 @@ All notable changes to PastePal are documented here. The project follows
 
 ### Changed
 
-- The selected row uses a blue outline with a subtle fill instead of a solid
-  blue gradient, which looked heavy on tall image rows.
+- The selected row uses a subtle neutral gray outline with a soft glow instead
+  of a solid blue gradient, which looked heavy on tall image rows.
 
 ## 1.3.0 - 2026-12-14
 

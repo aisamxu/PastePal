@@ -641,24 +641,21 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSRect bounds = NSInsetRect([self bounds], 1.0, 1.0);
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:9.0 yRadius:9.0];
 
-    // 所有行保留很淡的底色；选中行改用蓝色描边加外发光，
-    // 不再整行铺亮蓝，图片行较高时也不会形成刺眼的大色块
+    // 所有行保留很淡的底色；选中行改用中性灰描边加外发光，
+    // 不再整行铺色，图片行较高时也不会形成刺眼的大色块
     [BezelGray(1.0, 0.045, 0.0, 0.04) set];
     [path fill];
 
     if (selected) {
-        // 外发光用一次半透明宽描边模拟，避免额外阴影开销
+        // 中性灰描边配一层更淡的外发光，接近系统列表选中，深色下也不抢眼
         NSBezierPath *glow = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, -1.5, -1.5)
                                                              xRadius:11.5
                                                              yRadius:11.5];
-        [BezelRGB(47.0/255.0, 151.0/255.0, 1.0, 0.30,
-                  0.0, 122.0/255.0, 1.0, 0.24) set];
+        [BezelGray(1.0, 0.14, 0.0, 0.10) set];
         [glow setLineWidth:3.0];
         [glow stroke];
 
-        // 浅色主题用系统蓝，深色主题保持原来的亮蓝
-        [BezelRGB(47.0/255.0, 151.0/255.0, 1.0, 1.0,
-                  0.0, 122.0/255.0, 1.0, 1.0) set];
+        [BezelGray(1.0, 0.32, 0.0, 0.32) set];
         [path setLineWidth:2.0];
         [path stroke];
     } else {
