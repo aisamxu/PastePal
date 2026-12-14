@@ -54,7 +54,7 @@ first launch:
 You can verify the download before installing:
 
 ```sh
-shasum -a 256 -c PastePal-1.1.dmg.sha256
+shasum -a 256 -c PastePal-1.2.0.dmg.sha256
 codesign --verify --deep --strict --verbose=2 /Applications/PastePal.app
 xcrun stapler validate /Applications/PastePal.app
 spctl --assess --type execute --verbose=4 /Applications/PastePal.app
