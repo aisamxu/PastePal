@@ -102,6 +102,11 @@ image storage limit, launch-at-login, and other options. The Bezel tab also
 controls long-text truncation, row density, source icons, auto-scrolling, and
 the focus-search shortcut.
 
+The Appearance tab sets the bezel appearance to Follow System, Light, or Dark;
+Follow System tracks the macOS light and dark mode. The transparency slider
+adjusts the background strength in either appearance and leaves the text
+unchanged.
+
 The General tab includes a Language menu with Follow System, 简体中文, and
 English. Changing the language asks you to restart PastePal; the new language
 applies to the menu, preferences, bezel, alerts, and date formatting after the

@@ -76,6 +76,59 @@ static BOOL BezelAutoScrollSelection(void)
     return [defaults boolForKey:@"bezelAutoScrollSelection"];
 }
 
+// 浮窗外观偏好：0 跟随系统、1 浅色、2 深色
+static const NSInteger BezelAppearanceSystem = 0;
+static const NSInteger BezelAppearanceLight = 1;
+static const NSInteger BezelAppearanceDark = 2;
+
+static NSInteger BezelAppearanceMode(void)
+{
+    NSInteger mode = [[NSUserDefaults standardUserDefaults] integerForKey:@"bezelAppearance"];
+    if (mode < BezelAppearanceSystem || mode > BezelAppearanceDark) {
+        mode = BezelAppearanceSystem;
+    }
+    return mode;
+}
+
+// 当前浮窗是否使用深色配色。跟随系统时读系统外观；
+// 10.13 没有系统深色模式，保持原本的深色浮窗，避免深浅控件混搭。
+static BOOL BezelUsesDarkAppearance(void)
+{
+    NSInteger mode = BezelAppearanceMode();
+    if (mode == BezelAppearanceLight) {
+        return NO;
+    }
+    if (mode == BezelAppearanceDark) {
+        return YES;
+    }
+    if (@available(macOS 10.14, *)) {
+        NSString *match = [[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames:
+                           @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+        return [match isEqualToString:NSAppearanceNameDarkAqua];
+    }
+    return YES;
+}
+
+// 深浅两套灰度色；两套 alpha 分开传，逐处控制对比度
+static NSColor *BezelGray(CGFloat darkWhite, CGFloat darkAlpha,
+                          CGFloat lightWhite, CGFloat lightAlpha)
+{
+    if (BezelUsesDarkAppearance()) {
+        return [NSColor colorWithCalibratedWhite:darkWhite alpha:darkAlpha];
+    }
+    return [NSColor colorWithCalibratedWhite:lightWhite alpha:lightAlpha];
+}
+
+// 深浅两套 RGB 色，用于背景渐变、搜索高亮等非灰度色
+static NSColor *BezelRGB(CGFloat darkRed, CGFloat darkGreen, CGFloat darkBlue, CGFloat darkAlpha,
+                         CGFloat lightRed, CGFloat lightGreen, CGFloat lightBlue, CGFloat lightAlpha)
+{
+    if (BezelUsesDarkAppearance()) {
+        return [NSColor colorWithCalibratedRed:darkRed green:darkGreen blue:darkBlue alpha:darkAlpha];
+    }
+    return [NSColor colorWithCalibratedRed:lightRed green:lightGreen blue:lightBlue alpha:lightAlpha];
+}
+
 // 相对时间：刚刚 / N 分钟前 / N 小时前 / N 天前，超过一周用短日期
 static NSString *BezelTimeString(NSInteger timestamp)
 {
@@ -153,6 +206,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)scrollSelectedIntoView;
 - (CGFloat)listViewportHeight;
 - (NSRect)frameForIndex:(NSInteger)index;
+- (void)applyAppearanceFromPreferences;
+- (void)appearanceDidChange;
+- (void)applyWindowAppearance;
+- (void)refreshStaticThemeColors;
 @end
 
 #pragma mark - 基础视图
@@ -185,6 +242,16 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 {
     [owner performSelector:@selector(layoutContent)];
     [super layout];
+}
+
+- (void)viewDidChangeEffectiveAppearance
+{
+    // 10.13 没有该回调；先确认 NSView 类实现了它再调用 super，
+    // 否则在旧系统上会向父类发送未知消息。
+    if ([NSView instancesRespondToSelector:@selector(viewDidChangeEffectiveAppearance)]) {
+        [super viewDidChangeEffectiveAppearance];
+    }
+    [owner performSelector:@selector(appearanceDidChange)];
 }
 @end
 
@@ -219,15 +286,19 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
     // 视觉模糊层已经偏暗，这里按偏好把渐变叠上去；下限保证文字对比度
     CGFloat effective = 0.42 + 0.55 * MAX(0.0, MIN(1.0, backgroundAlpha));
+    // 深色用暗灰渐变，浅色用暖白渐变；透明度的映射两者一致
     NSGradient *gradient = [[NSGradient alloc] initWithColorsAndLocations:
-                            [NSColor colorWithCalibratedRed:62.0/255.0 green:62.0/255.0 blue:68.0/255.0 alpha:0.94 * effective], (CGFloat)0.0,
-                            [NSColor colorWithCalibratedRed:38.0/255.0 green:38.0/255.0 blue:43.0/255.0 alpha:0.96 * effective], (CGFloat)0.48,
-                            [NSColor colorWithCalibratedRed:26.0/255.0 green:26.0/255.0 blue:30.0/255.0 alpha:0.97 * effective], (CGFloat)1.0,
+                            BezelRGB(62.0/255.0, 62.0/255.0, 68.0/255.0, 0.94 * effective,
+                                     250.0/255.0, 249.0/255.0, 246.0/255.0, 0.96 * effective), (CGFloat)0.0,
+                            BezelRGB(38.0/255.0, 38.0/255.0, 43.0/255.0, 0.96 * effective,
+                                     243.0/255.0, 241.0/255.0, 237.0/255.0, 0.97 * effective), (CGFloat)0.48,
+                            BezelRGB(26.0/255.0, 26.0/255.0, 30.0/255.0, 0.97 * effective,
+                                     235.0/255.0, 232.0/255.0, 227.0/255.0, 0.98 * effective), (CGFloat)1.0,
                             nil];
     [gradient drawInBezierPath:path angle:-90.0];
     [gradient release];
 
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.12] set];
+    [BezelGray(1.0, 0.12, 0.0, 0.10) set];
     [path setLineWidth:1.0];
     [path stroke];
 }
@@ -244,7 +315,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:[self bounds]
                                                          xRadius:1.5
                                                          yRadius:1.5];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.26] set];
+    [BezelGray(1.0, 0.26, 0.0, 0.28) set];
     [path fill];
 }
 @end
@@ -369,10 +440,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)refreshAppearance
 {
-    NSColor *primary = selected ? [NSColor colorWithCalibratedWhite:1.0 alpha:0.96]
-                                : [NSColor colorWithCalibratedWhite:1.0 alpha:0.93];
-    NSColor *secondary = selected ? [NSColor colorWithCalibratedWhite:1.0 alpha:0.72]
-                                  : [NSColor colorWithCalibratedWhite:1.0 alpha:0.40];
+    NSColor *primary = selected ? BezelGray(1.0, 0.96, 0.0, 0.94)
+                                : BezelGray(1.0, 0.93, 0.15, 0.90);
+    NSColor *secondary = selected ? BezelGray(1.0, 0.72, 0.0, 0.62)
+                                  : BezelGray(1.0, 0.40, 0.25, 0.58);
 
     [sequenceField setTextColor:secondary];
     [timeField setTextColor:secondary];
@@ -389,11 +460,14 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSString *display = [clipping bezelDisplayString];
     NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:display
                                                                                    attributes:baseAttributes];
-    // 搜索命中：普通行黄底，选中行白色半透明，保证蓝底上仍可读
-    NSColor *highlightBackground = selected ? [NSColor colorWithCalibratedWhite:1.0 alpha:0.20]
-                                            : [NSColor colorWithCalibratedRed:1.0 green:199.0/255.0 blue:0.0 alpha:0.22];
+    // 搜索命中：普通行黄底，选中行白色半透明，保证蓝底上仍可读；
+    // 浅色主题下普通行改用更饱和的黄底和深棕文字，避免在浅色行上发灰
+    NSColor *highlightBackground = selected ? BezelGray(1.0, 0.20, 1.0, 0.30)
+                                            : BezelRGB(1.0, 199.0/255.0, 0.0, 0.22,
+                                                       1.0, 190.0/255.0, 0.0, 0.30);
     NSColor *highlightText = selected ? [NSColor whiteColor]
-                                      : [NSColor colorWithCalibratedRed:1.0 green:223.0/255.0 blue:138.0/255.0 alpha:1.0];
+                                      : BezelRGB(1.0, 223.0/255.0, 138.0/255.0, 1.0,
+                                                 120.0/255.0, 82.0/255.0, 0.0, 1.0);
     for (NSValue *value in [clipping matchRangesForQuery:query]) {
         NSRange range = [value rangeValue];
         [attributed addAttribute:NSBackgroundColorAttributeName value:highlightBackground range:range];
@@ -525,7 +599,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [timeField setDrawsBackground:NO];
         [timeField setAlignment:NSRightTextAlignment];
         [timeField setFont:[NSFont systemFontOfSize:9.5]];
-        [timeField setTextColor:[NSColor colorWithCalibratedWhite:1.0 alpha:0.62]];
+        [timeField setTextColor:BezelGray(1.0, 0.62, 0.0, 0.55)];
         [timeField setStringValue:BezelTimeString([clipping timestamp])];
         [self addSubview:timeField];
     }
@@ -561,7 +635,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 {
     NSRect bounds = NSInsetRect([self bounds], 1.0, 1.0);
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:12.0 yRadius:12.0];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.045] set];
+    [BezelGray(1.0, 0.045, 0.0, 0.04) set];
     [path fill];
 
     if (selected) {
@@ -576,7 +650,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [glow setLineWidth:4.0];
         [glow stroke];
     } else {
-        [[NSColor colorWithCalibratedWhite:1.0 alpha:0.07] set];
+        [BezelGray(1.0, 0.07, 0.0, 0.10) set];
         [path setLineWidth:1.0];
         [path stroke];
     }
@@ -688,15 +762,15 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
     NSDictionary *titleAttributes = [NSDictionary dictionaryWithObjectsAndKeys:
                                      [NSFont systemFontOfSize:15.0 weight:NSFontWeightSemibold], NSFontAttributeName,
-                                     [NSColor colorWithCalibratedWhite:1.0 alpha:0.90], NSForegroundColorAttributeName,
+                                     BezelGray(1.0, 0.90, 0.0, 0.85), NSForegroundColorAttributeName,
                                      center, NSParagraphStyleAttributeName, nil];
     NSDictionary *subtitleAttributes = [NSDictionary dictionaryWithObjectsAndKeys:
                                         [NSFont systemFontOfSize:11.5], NSFontAttributeName,
-                                        [NSColor colorWithCalibratedWhite:1.0 alpha:0.48], NSForegroundColorAttributeName,
+                                        BezelGray(1.0, 0.48, 0.0, 0.55), NSForegroundColorAttributeName,
                                         center, NSParagraphStyleAttributeName, nil];
     NSDictionary *scopeAttributes = [NSDictionary dictionaryWithObjectsAndKeys:
                                      [NSFont systemFontOfSize:10.5], NSFontAttributeName,
-                                     [NSColor colorWithCalibratedWhite:1.0 alpha:0.32], NSForegroundColorAttributeName,
+                                     BezelGray(1.0, 0.32, 0.0, 0.45), NSForegroundColorAttributeName,
                                      center, NSParagraphStyleAttributeName, nil];
     [center release];
 
@@ -760,7 +834,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [titleField setBordered:NO];
         [titleField setDrawsBackground:NO];
         [titleField setFont:[NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold]];
-        [titleField setTextColor:[NSColor colorWithCalibratedWhite:1.0 alpha:0.92]];
+        [titleField setTextColor:BezelGray(1.0, 0.92, 0.0, 0.85)];
         [[titleField cell] setWraps:YES];
         [[titleField cell] setLineBreakMode:NSLineBreakByTruncatingTail];
         [self addSubview:titleField];
@@ -771,7 +845,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [detailsField setBordered:NO];
         [detailsField setDrawsBackground:NO];
         [detailsField setFont:[NSFont systemFontOfSize:10.5]];
-        [detailsField setTextColor:[NSColor colorWithCalibratedWhite:1.0 alpha:0.52]];
+        [detailsField setTextColor:BezelGray(1.0, 0.52, 0.0, 0.50)];
         [[detailsField cell] setWraps:YES];
         [self addSubview:detailsField];
 
@@ -831,6 +905,14 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [detailsField setStringValue:[(details ? details : [NSArray array]) componentsJoinedByString:@"\n"]];
 }
 
+- (void)refreshAppearance
+{
+    // 预览栏文字颜色在创建时设置，切换深浅主题后需要重新应用
+    [titleField setTextColor:BezelGray(1.0, 0.92, 0.0, 0.85)];
+    [detailsField setTextColor:BezelGray(1.0, 0.52, 0.0, 0.50)];
+    [self setNeedsDisplay:YES];
+}
+
 - (void)layout
 {
     [super layout];
@@ -855,16 +937,18 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)drawRect:(NSRect)dirtyRect
 {
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.035] set];
-    NSRectFill([self bounds]);
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.10] set];
-    NSRectFill(NSMakeRect(0.0, 0.0, 1.0, [self bounds].size.height));
+    // NSRectFill 默认是 copy 合成，会把下层浮窗背景盖掉；预览栏是半透明覆层，必须用 source-over
+    [BezelGray(1.0, 0.035, 0.0, 0.03) set];
+    NSRectFillUsingOperation([self bounds], NSCompositeSourceOver);
+    [BezelGray(1.0, 0.10, 0.0, 0.10) set];
+    NSRectFillUsingOperation(NSMakeRect(0.0, 0.0, 1.0, [self bounds].size.height),
+                             NSCompositeSourceOver);
 
     NSRect imageFrame = NSInsetRect([imageView frame], -4.0, -4.0);
     NSBezierPath *framePath = [NSBezierPath bezierPathWithRoundedRect:imageFrame xRadius:12.0 yRadius:12.0];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.05] set];
+    [BezelGray(1.0, 0.05, 0.0, 0.04) set];
     [framePath fill];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.08] set];
+    [BezelGray(1.0, 0.08, 0.0, 0.08) set];
     [framePath setLineWidth:1.0];
     [framePath stroke];
 }
@@ -911,8 +995,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         if ([self respondsToSelector:@selector(setCollectionBehavior:)]) {
             [self setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces];
         }
-        // 深色外观让 NSSearchField / NSSegmentedControl 使用亮字
-        [self setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameVibrantDark]];
+        // 窗口外观与模糊材质在控件创建后由 applyWindowAppearance 统一设置
 
         float alpha = [[NSUserDefaults standardUserDefaults] floatForKey:@"bezelAlpha"];
         if (alpha <= 0.0) {
@@ -924,7 +1007,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [self setContentView:rootView];
 
         effectView = [[NSVisualEffectView alloc] initWithFrame:[rootView bounds]];
-        [effectView setMaterial:NSVisualEffectMaterialDark];
+        [effectView setMaterial:(BezelUsesDarkAppearance() ? NSVisualEffectMaterialDark
+                                                           : NSVisualEffectMaterialLight)];
         [effectView setBlendingMode:NSVisualEffectBlendingModeBehindWindow];
         [effectView setState:NSVisualEffectStateActive];
         [effectView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
@@ -952,7 +1036,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [brandLabel setBordered:NO];
         [brandLabel setDrawsBackground:NO];
         [brandLabel setFont:[NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold]];
-        [brandLabel setTextColor:[NSColor colorWithCalibratedWhite:1.0 alpha:0.90]];
+        [brandLabel setTextColor:BezelGray(1.0, 0.90, 0.0, 0.80)];
         [rootView addSubview:brandLabel];
 
         searchField = [[NSSearchField alloc] initWithFrame:NSZeroRect];
@@ -1010,7 +1094,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [footerLabel setDrawsBackground:NO];
         [footerLabel setAlignment:NSCenterTextAlignment];
         [footerLabel setFont:[NSFont systemFontOfSize:10.0]];
-        [footerLabel setTextColor:[NSColor colorWithCalibratedWhite:1.0 alpha:0.32]];
+        [footerLabel setTextColor:BezelGray(1.0, 0.32, 0.0, 0.45)];
         [footerView addSubview:footerLabel];
         [rootView addSubview:footerView];
 
@@ -1031,6 +1115,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         previewVisible = NO;
         suppressSearchNotifications = NO;
 
+        [self applyWindowAppearance];
         [self relayoutAndRebuild];
     }
     return self;
@@ -1375,6 +1460,64 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [self layoutContent];
     [self updateScrollIndicator];
     [self scrollSelectedIntoView];
+}
+
+#pragma mark - 外观
+
+- (void)applyWindowAppearance
+{
+    BOOL dark = BezelUsesDarkAppearance();
+    BOOL followSystem = (BezelAppearanceMode() == BezelAppearanceSystem);
+    // 10.13 没有系统深色模式，跟随系统也固定为深色 vibrancy 外观
+    BOOL canFollowSystem = NO;
+    if (@available(macOS 10.14, *)) {
+        canFollowSystem = YES;
+    }
+    if (followSystem && canFollowSystem) {
+        // 不固定窗口外观，NSSearchField / NSSegmentedControl 随系统深浅切换
+        [self setAppearance:nil];
+    } else {
+        [self setAppearance:[NSAppearance appearanceNamed:(dark ? NSAppearanceNameVibrantDark
+                                                                 : NSAppearanceNameVibrantLight)]];
+    }
+    [effectView setMaterial:(dark ? NSVisualEffectMaterialDark : NSVisualEffectMaterialLight)];
+    // 背景与滚动指示条按当前主题重绘
+    [backgroundView setNeedsDisplay:YES];
+    [scrollIndicator setNeedsDisplay:YES];
+}
+
+- (void)refreshStaticThemeColors
+{
+    // 品牌、底栏与预览栏的文字颜色在创建时写入，切换主题后需要重新应用
+    [brandLabel setTextColor:BezelGray(1.0, 0.90, 0.0, 0.80)];
+    [footerLabel setTextColor:BezelGray(1.0, 0.32, 0.0, 0.45)];
+    [previewView refreshAppearance];
+    [emptyView setNeedsDisplay:YES];
+}
+
+- (void)applyAppearanceFromPreferences
+{
+    // setAppearance: 会间接触发 viewDidChangeEffectiveAppearance，重入时直接返回
+    if (applyingAppearance) {
+        return;
+    }
+    applyingAppearance = YES;
+    [self applyWindowAppearance];
+    [self refreshStaticThemeColors];
+    // 行、网格与空状态的颜色都在重建时按当前主题重新取色
+    [self rebuildContent];
+    [self layoutContent];
+    [self updateScrollIndicator];
+    applyingAppearance = NO;
+}
+
+- (void)appearanceDidChange
+{
+    // init 尚未创建列表时忽略：setContentView 加入窗口会先触发一次外观回调
+    if (rowViews == nil) {
+        return;
+    }
+    [self applyAppearanceFromPreferences];
 }
 
 #pragma mark - 布局

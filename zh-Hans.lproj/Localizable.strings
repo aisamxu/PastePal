@@ -58,6 +58,10 @@
 "prefs.bezel.reset" = "恢复默认设置";
 
 /* 偏好设置 — 外观 */
+"prefs.appearance.theme" = "浮窗外观";
+"prefs.appearance.system" = "跟随系统";
+"prefs.appearance.light" = "浅色";
+"prefs.appearance.dark" = "深色";
 "prefs.appearance.transparency" = "浮窗透明度";
 "prefs.appearance.lighter" = "更浅";
 "prefs.appearance.darker" = "更深";
