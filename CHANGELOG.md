@@ -9,6 +9,9 @@ All notable changes to PastePal are documented here. The project follows
 
 - Releasing the hotkey pastes only once; the same clipping was previously
   pasted twice.
+- Memory no longer grows while searching or refreshing the bezel: row views are
+  reused instead of being recreated on every rebuild, and the image cache is
+  bounded by decoded pixel size.
 - Clicking a row, empty space, the filter control, or a preview button now ends
   search editing instead of leaving the search field focused.
 - The search field no longer draws the system focus ring over the bezel.

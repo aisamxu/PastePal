@@ -74,6 +74,8 @@
 
     NSArray *clippings;
     NSMutableArray *rowViews;
+    // 已创建但暂不使用的行视图，复用而不是销毁后重建
+    NSMutableArray *rowPool;
     NSInteger selectedIndex;
     NSString *query;
     PastePalBezelFilter filter;

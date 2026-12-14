@@ -173,6 +173,11 @@ The layout consists of a 72-point header (brand, search field, five-segment
 filter: All, Text, Images, Links, ★ Favorites) and a scrolling list; there is
 no footer. The list is an `NSScrollView` with a flipped document view and
 manually laid-out `BezelRowView` rows (51 points comfortable, 43 compact).
+Row views are pooled and updated in place rather than recreated on every
+rebuild: removing views from a window leaves AppKit layout and tracking
+helpers holding them, so search and refresh used to increase memory with each
+pass. Hidden pool rows stay in the document view until a later rebuild needs
+them again.
 Text rows show an index, an optional source-app icon, an elastic single-line
 display string, and a timestamp. Multi-line text ends the first line with an
 ellipsis so it is clear that more content follows. The system scroller is

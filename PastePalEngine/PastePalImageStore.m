@@ -36,6 +36,8 @@ static NSError *PastePalImageStoreError(NSString *message)
         rootDirectory = [directory copy];
         imageCache = [[NSCache alloc] init];
         imageCache.countLimit = 100;
+        // 按像素占用限制总内存，避免大量高清缩略图长时间驻留
+        imageCache.totalCostLimit = 64 * 1024 * 1024;
         representationCache = [[NSCache alloc] init];
         // 只缓存最近一次粘贴的编码结果，避免多张大图同时占用大量内存
         representationCache.countLimit = 1;
@@ -230,8 +232,10 @@ static NSError *PastePalImageStoreError(NSString *message)
     }
     NSImage *image = [[NSImage alloc] initWithCGImage:cgImage
                                                  size:NSMakeSize(CGImageGetWidth(cgImage), CGImageGetHeight(cgImage))];
+    // 以解码后的像素字节数计费，NSCache 才能在超出 totalCostLimit 时驱逐
+    NSUInteger cost = (NSUInteger)(CGImageGetHeight(cgImage) * CGImageGetBytesPerRow(cgImage));
     CGImageRelease(cgImage);
-    [imageCache setObject:image forKey:cacheKey];
+    [imageCache setObject:image forKey:cacheKey cost:cost];
     return [image autorelease];
 }
 

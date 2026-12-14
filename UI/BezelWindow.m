@@ -376,6 +376,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
      showSourceIcon:(BOOL)showIcon
               query:(NSString *)aQuery
            clipping:(PastePalClipping *)aClipping;
+- (void)updateWithOwner:(BezelWindow *)aOwner
+                  index:(NSInteger)anIndex
+                compact:(BOOL)isCompact
+         truncationMode:(NSInteger)mode
+         showSourceIcon:(BOOL)showIcon
+                  query:(NSString *)aQuery
+               clipping:(PastePalClipping *)aClipping;
 - (void)setSelected:(BOOL)value;
 - (void)setQuery:(NSString *)value;
 @end
@@ -392,13 +399,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 {
     self = [super initWithFrame:NSZeroRect];
     if (self) {
-        owner = aOwner;
-        rowIndex = anIndex;
-        compact = isCompact;
-        truncationMode = mode;
-        showSourceIcon = showIcon;
-        query = [aQuery copy];
-        clipping = [aClipping retain];
         selected = NO;
 
         sequenceField = [[NSTextField alloc] initWithFrame:NSZeroRect];
@@ -447,7 +447,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [[infoField cell] setWraps:NO];
         [[infoField cell] setUsesSingleLineMode:YES];
         [[infoField cell] setLineBreakMode:NSLineBreakByTruncatingTail];
-        [infoField setStringValue:[owner imageInfoForClipping:clipping]];
         [self addSubview:infoField];
 
         timeField = [[NSTextField alloc] initWithFrame:NSZeroRect];
@@ -459,19 +458,61 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [timeField setFont:[NSFont systemFontOfSize:10.0]];
         [self addSubview:timeField];
 
-        [sequenceField setStringValue:[NSString stringWithFormat:@"%ld", (long)(rowIndex + 1)]];
-        [sourceIconView setImage:BezelIconForBundleURL([clipping appBundleURL])];
-        [timeField setStringValue:BezelTimeString([clipping timestamp])];
-        if ([clipping isImage]) {
-            // 缩略图按图片行高度取 2 倍像素，保证 Retina 下清晰
-            CGFloat imageHeight = BezelRowHeight() * BezelImageRowMultiplier(clipping);
-            NSInteger pixelSize = MAX(120, (NSInteger)ceil(imageHeight * 2.0));
-            NSImage *thumbnail = [owner thumbnailForClipping:clipping maxPixelSize:pixelSize];
-            [thumbnailView setImage:thumbnail];
-        }
-        [self refreshAppearance];
+        [self updateWithOwner:aOwner
+                        index:anIndex
+                      compact:isCompact
+               truncationMode:mode
+               showSourceIcon:showIcon
+                        query:aQuery
+                     clipping:aClipping];
     }
     return self;
+}
+
+// 行视图会被复用：只更新内容与状态，不再重建子视图。
+// 反复创建视图会让 AppKit 的布局/跟踪辅助对象累积在窗口上，内存持续上涨。
+- (void)updateWithOwner:(BezelWindow *)aOwner
+                  index:(NSInteger)anIndex
+                compact:(BOOL)isCompact
+         truncationMode:(NSInteger)mode
+         showSourceIcon:(BOOL)showIcon
+                  query:(NSString *)aQuery
+               clipping:(PastePalClipping *)aClipping
+{
+    owner = aOwner;
+    rowIndex = anIndex;
+    compact = isCompact;
+    truncationMode = mode;
+    showSourceIcon = showIcon;
+
+    if (query != aQuery && ![query isEqualToString:aQuery]) {
+        NSString *copied = [aQuery copy];
+        [query release];
+        query = copied;
+    }
+    if (clipping != aClipping) {
+        [aClipping retain];
+        [clipping release];
+        clipping = aClipping;
+    }
+
+    [sequenceField setStringValue:[NSString stringWithFormat:@"%ld", (long)(rowIndex + 1)]];
+    [sourceIconView setImage:BezelIconForBundleURL([clipping appBundleURL])];
+    [timeField setStringValue:BezelTimeString([clipping timestamp])];
+    if ([clipping isImage]) {
+        [infoField setStringValue:[owner imageInfoForClipping:clipping]];
+        // 缩略图按图片行高度取 2 倍像素，保证 Retina 下清晰
+        CGFloat imageHeight = BezelRowHeight() * BezelImageRowMultiplier(clipping);
+        NSInteger pixelSize = MAX(120, (NSInteger)ceil(imageHeight * 2.0));
+        NSImage *thumbnail = [owner thumbnailForClipping:clipping maxPixelSize:pixelSize];
+        [thumbnailView setImage:thumbnail];
+    } else {
+        [infoField setStringValue:@""];
+        [thumbnailView setImage:nil];
+    }
+    [self refreshAppearance];
+    // 文本行与图片行使用不同的布局分支，切换内容后必须重新布局
+    [self setNeedsLayout:YES];
 }
 
 - (void)dealloc
@@ -507,7 +548,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                                     nil];
     [paragraph release];
 
+    // 复用池新建行时还没有 clipping，先按空字符串渲染，避免 initWithString:nil
     NSString *display = [clipping bezelDisplayString];
+    if (display == nil) {
+        display = @"";
+    }
     NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:display
                                                                                    attributes:baseAttributes];
     // 搜索命中：普通行黄底，选中行白色半透明，保证蓝底上仍可读；
@@ -542,9 +587,9 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     if (query == value || [query isEqualToString:value]) {
         return;
     }
-    [value retain];
+    NSString *copied = [value copy];
     [query release];
-    query = [value copy];
+    query = copied;
     [self refreshAppearance];
 }
 
@@ -1056,6 +1101,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [rootView addSubview:previewView];
 
         rowViews = [[NSMutableArray alloc] init];
+        rowPool = [[NSMutableArray alloc] init];
         clippings = [[NSArray alloc] init];
         query = [@"" copy];
         filter = PastePalBezelFilterAll;
@@ -1087,6 +1133,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [scrollIndicator release];
     [clippings release];
     [rowViews release];
+    [rowPool release];
     [query release];
     [super dealloc];
 }
@@ -1497,13 +1544,39 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)rebuildContent
 {
-    for (NSView *subview in [[documentView subviews] copy]) {
-        [subview removeFromSuperview];
-    }
-    [rowViews removeAllObjects];
-
     NSInteger count = (NSInteger)[clippings count];
     [emptyView updateWithTotalCount:totalCount filter:filter query:query resultCount:count];
+
+    // 行视图复用：池中的行仍挂在 documentView 上并隐藏，避免反复 add/remove 后
+    // AppKit 的布局与跟踪辅助对象继续持有已移除的视图，导致内存随重建次数上涨
+    while ((NSInteger)[rowViews count] < count) {
+        BezelRowView *row = [rowPool lastObject];
+        if (row != nil) {
+            [row retain];
+            [rowPool removeLastObject];
+            [row setHidden:NO];
+            [row release];
+        } else {
+            row = [[BezelRowView alloc] initWithOwner:self
+                                                index:(NSInteger)[rowViews count]
+                                              compact:NO
+                                       truncationMode:0
+                                       showSourceIcon:YES
+                                                query:@""
+                                             clipping:nil];
+        }
+        [documentView addSubview:row];
+        [rowViews addObject:row];
+        [row release];
+    }
+    while ((NSInteger)[rowViews count] > count) {
+        BezelRowView *row = [[rowViews lastObject] retain];
+        [row setHidden:YES];
+        [row setFrame:NSZeroRect];
+        [rowViews removeLastObject];
+        [rowPool addObject:row];
+        [row release];
+    }
 
     if (count == 0) {
         [scrollView setHidden:YES];
@@ -1526,18 +1599,16 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     for (NSInteger i = 0; i < count; i++) {
         PastePalClipping *clipping = [clippings objectAtIndex:i];
         CGFloat rowHeight = [clipping isImage] ? BezelImageRowHeight(clipping) : baseRowHeight;
-        BezelRowView *row = [[BezelRowView alloc] initWithOwner:self
-                                                          index:i
-                                                        compact:compact
-                                                 truncationMode:truncationMode
-                                                 showSourceIcon:showIcon
-                                                          query:query
-                                                       clipping:clipping];
+        BezelRowView *row = [rowViews objectAtIndex:i];
+        [row updateWithOwner:self
+                       index:i
+                     compact:compact
+              truncationMode:truncationMode
+              showSourceIcon:showIcon
+                       query:query
+                    clipping:clipping];
         [row setFrame:NSMakeRect(BezelListInset, y, MAX(100.0, mainWidth - BezelListInset * 2.0), rowHeight)];
         [row setSelected:(i == selectedIndex)];
-        [documentView addSubview:row];
-        [rowViews addObject:row];
-        [row release];
         y += rowHeight;
     }
     CGFloat documentHeight = y + 8.0;
