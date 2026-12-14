@@ -71,11 +71,13 @@
     BezelPreviewView *previewView;
     BezelScrollIndicatorView *scrollIndicator;
 
+    // 固定槽位虚拟化：两个容器始终挂在 documentView 上，互不隐藏
+    NSView *listSlotContainer;
+    NSView *gridSlotContainer;
     NSArray *clippings;
-    NSMutableArray *rowViews;
-    // 已创建但暂不使用的行/网格视图，复用而不是销毁后重建
-    NSMutableArray *rowPool;
-    NSMutableArray *gridPool;
+    // 固定数量的槽位绑定状态（列表 18、网格 14），视图只创建一次
+    NSMutableArray *listSlotBindings;
+    NSMutableArray *gridSlotBindings;
     NSInteger selectedIndex;
     NSString *query;
     PastePalBezelFilter filter;
@@ -89,6 +91,12 @@
     BOOL suppressSearchNotifications;
     BOOL didLayoutOnce;
     BOOL applyingAppearance;
+    // 数据/外观/偏好版本号：槽位据此判断是否需要重绑或刷新
+    NSUInteger queryRevision;
+    NSUInteger appearanceRevision;
+    NSUInteger preferenceRevision;
+    BOOL suppressSlotUpdates;
+    BOOL updatingVisibleSlots;
 }
 
 // 列表/搜索/图片网格共用的基础窗口尺寸（760×600）
