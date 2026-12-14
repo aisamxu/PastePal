@@ -1388,6 +1388,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     NSString *characters = [theEvent charactersIgnoringModifiers];
     unichar pressed = ([characters length] > 0) ? [characters characterAtIndex:0] : 0;
     NSInteger verticalStep = [bezel isShowingImageGrid] ? 2 : 1;
+    // 「循环浮窗」偏好：上下键在首尾循环；翻页仍按页夹取，避免位置难以预期
+    BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
 
     // ⌘数字/⌘, 正常走 performKeyEquivalent；这里兜底处理
     if ( (modifiers & NSCommandKeyMask) && pressed >= '0' && pressed <= '9' ) {
@@ -1414,11 +1416,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
             break;
         case NSUpArrowFunctionKey:
         case 0x6B: // k
-            [self moveSelectionByItems:-verticalStep wrap:NO];
+            [self moveSelectionByItems:-verticalStep wrap:wrapsAround];
             break;
         case NSDownArrowFunctionKey:
         case 0x6A: // j
-            [self moveSelectionByItems:verticalStep wrap:NO];
+            [self moveSelectionByItems:verticalStep wrap:wrapsAround];
             break;
         case NSLeftArrowFunctionKey:
             // 左右键切换筛选：全部 → 文本 → 图片 → 链接 → 收藏
@@ -1625,7 +1627,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void)bezelSearchMoveBy:(NSInteger)delta
 {
     NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
-    [self moveSelectionByItems:(delta > 0 ? step : -step) wrap:NO];
+    BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
+    [self moveSelectionByItems:(delta > 0 ? step : -step) wrap:wrapsAround];
 }
 
 - (void)bezelSearchPageBy:(NSInteger)pages
@@ -1984,7 +1987,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		[self showBezel];
 	} else {
         NSInteger step = [bezel isShowingImageGrid] ? 2 : 1;
-        [self moveSelectionByItems:step wrap:NO];
+        BOOL wrapsAround = [[NSUserDefaults standardUserDefaults] boolForKey:@"wraparoundBezel"];
+        [self moveSelectionByItems:step wrap:wrapsAround];
 	}
 }
 
