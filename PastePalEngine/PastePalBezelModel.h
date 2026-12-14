@@ -65,6 +65,9 @@ typedef enum {
 - (void)setFirstVisibleIndex:(NSInteger)newIndex;
 
 - (BOOL)moveSelectionBy:(NSInteger)delta wrap:(BOOL)wrap;
+// 上下键/主快捷键/搜索方向键统一入口：direction > 0 向下，< 0 向上。
+// 列表与图片网格都按筛选结果索引顺序逐项移动（两列网格 0→1→2→3…）。
+- (BOOL)moveSelectionVerticallyByDirection:(NSInteger)direction wrap:(BOOL)wrap;
 - (BOOL)pageSelectionBy:(NSInteger)rows wrap:(BOOL)wrap;
 - (BOOL)moveSelectionToFirst;
 - (BOOL)moveSelectionToLast;
