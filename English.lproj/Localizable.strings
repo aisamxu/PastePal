@@ -58,6 +58,10 @@
 "prefs.bezel.reset" = "Restore Defaults";
 
 /* Preferences — Appearance tab */
+"prefs.appearance.theme" = "Appearance";
+"prefs.appearance.system" = "Follow System";
+"prefs.appearance.light" = "Light";
+"prefs.appearance.dark" = "Dark";
 "prefs.appearance.transparency" = "Bezel transparency";
 "prefs.appearance.lighter" = "Lighter";
 "prefs.appearance.darker" = "Darker";

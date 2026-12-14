@@ -83,6 +83,7 @@
     BOOL previewVisible;
     BOOL suppressSearchNotifications;
     BOOL didLayoutOnce;
+    BOOL applyingAppearance;
 }
 
 - (id)initWithContentRect:(NSRect)contentRect;
@@ -124,5 +125,7 @@
 
 // 偏好变化后重新读取截断方式、行密度等并刷新
 - (void)reloadPreferences;
+// 外观偏好变化后重新应用深浅主题、模糊材质并刷新内容
+- (void)applyAppearanceFromPreferences;
 
 @end

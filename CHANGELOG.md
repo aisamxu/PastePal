@@ -12,6 +12,9 @@ All notable changes to PastePal are documented here. The project follows
 
 ### Added
 
+- A bezel appearance setting (Preferences > Appearance) with Follow System,
+  Light, and Dark. Follow System is the default and tracks the macOS
+  appearance; the transparency slider works in both light and dark.
 - The bezel remembers the selection per filter: reopening returns to the item
   you selected or pasted last, and switching filters restores that filter's
   last selection.

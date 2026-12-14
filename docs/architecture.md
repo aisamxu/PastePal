@@ -145,9 +145,20 @@ Text pasteboard output is unchanged from Flycut.
 
 `BezelWindow` is a borderless, non-activating `NSPanel` built entirely in code
 (no nib). It becomes key so the search field can receive text, sits at the
-screen-saver window level, and draws a dark `NSVisualEffectView` background with
-a 20-point corner radius and a gradient/highlight overlay. `bezelAlpha` affects
+screen-saver window level, and draws an `NSVisualEffectView` background with a
+20-point corner radius and a gradient/highlight overlay. `bezelAlpha` affects
 only the background layer, not the text.
+
+The bezel appearance is stored in `bezelAppearance` (0 Follow System, 1 Light,
+2 Dark) and edited in Preferences > Appearance. In Follow System mode the panel
+does not pin an `NSAppearance`, so the controls track the macOS appearance and
+`viewDidChangeEffectiveAppearance` re-applies the theme; Light and Dark pin
+`VibrantLight` and `VibrantDark`. All custom-drawn colors go through two
+helpers that return dark or light values, so row text, grid cards, the empty
+state, and the preview panel stay legible in both appearances. The visual
+effect material switches between `NSVisualEffectMaterialDark` and
+`NSVisualEffectMaterialLight`, and `bezelAlpha` maps onto a dark or warm-white
+gradient.
 
 Fixed sizes keep layout deterministic:
 

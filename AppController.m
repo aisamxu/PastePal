@@ -132,6 +132,9 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 		@"displayLen",
 		[NSNumber numberWithInt:0],
 		@"menuIcon",
+		// 浮窗外观：0 跟随系统、1 浅色、2 深色
+		[NSNumber numberWithInt:0],
+		@"bezelAppearance",
 		[NSNumber numberWithFloat:.25],
 		@"bezelAlpha",
 		[NSNumber numberWithBool:NO],
@@ -446,11 +449,19 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 -(IBAction) setBezelAlpha:(id)sender
 {
-	// In a masterpiece of poorly-considered design--because I want to eventually 
+	// In a masterpiece of poorly-considered design--because I want to eventually
 	// allow users to select from a variety of bezels--I've decided to create the
 	// bezel programatically, meaning that I have to go through AppController as
 	// a cutout to allow the user interface to interact w/the bezel.
 	[bezel setAlpha:[sender floatValue]];
+}
+
+-(IBAction) setBezelAppearance:(id)sender
+{
+	// 0 跟随系统、1 浅色、2 深色；直接用 sender 的值，避免依赖绑定写入顺序
+	[[NSUserDefaults standardUserDefaults] setInteger:[sender indexOfSelectedItem]
+	                                          forKey:@"bezelAppearance"];
+	[bezel applyAppearanceFromPreferences];
 }
 
 -(IBAction) setupBezel:(id)sender
@@ -646,7 +657,19 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 -(void) buildAppearancesPreferencePanel
 {
 	int nextYMax = -1;
-	NSView *row = [self preferencePanelSliderRowForText:PastePalLocalized(@"prefs.appearance.transparency", @"Bezel transparency")
+	// 浮窗外观：跟随系统 / 浅色 / 深色，默认跟随系统
+	NSView *row = [self preferencePanelPopUpRowForText:PastePalLocalized(@"prefs.appearance.theme", @"Appearance")
+	                                             items:[NSArray arrayWithObjects:
+	                                                    PastePalLocalized(@"prefs.appearance.system", @"Follow System"),
+	                                                    PastePalLocalized(@"prefs.appearance.light", @"Light"),
+	                                                    PastePalLocalized(@"prefs.appearance.dark", @"Dark"), nil]
+	                                         frameMaxY:nextYMax
+	                                           binding:@"bezelAppearance"
+	                                            action:@selector(setBezelAppearance:)];
+	[appearancePanel addSubview:row];
+	nextYMax = row.frame.origin.y;
+
+	row = [self preferencePanelSliderRowForText:PastePalLocalized(@"prefs.appearance.transparency", @"Bezel transparency")
 											 withTicks:16
 											   minText:PastePalLocalized(@"prefs.appearance.lighter", @"Lighter")
 											   maxText:PastePalLocalized(@"prefs.appearance.darker", @"Darker")
