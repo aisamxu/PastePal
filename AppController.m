@@ -64,6 +64,7 @@ static NSLocale *PastePalDisplayLocale(void)
 // 浮窗数据编排
 -(NSArray *)currentStoreClippings;
 -(void)refreshBezelFromModel;
+-(void)refreshBezelFromModelWithFirstVisibleIndex:(NSInteger)firstVisibleIndex;
 -(void)syncStackPositionWithSelection;
 -(NSString *)bezelIdentityForClipping:(PastePalClipping *)clipping;
 -(void)rememberCurrentBezelSelection;
@@ -1570,7 +1571,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         return;
     }
     if ( [pastePalOperator clearItemAtIndex:(int)storeIndex] ) {
-        [self updateBezel];
+        // store 的 endUpdates 已触发一次 updateBezel，这里不再重复刷新
         [self updateMenu];
     }
 }
@@ -1595,9 +1596,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         // 搜索期间选中会停在结果顶部；清空后把 stack position 与记忆
         // 同步回搜索前的选中项，避免松开修饰键时粘贴错条目
         [self syncStackPositionWithSelection];
-        [self refreshBezelFromModel];
-        // 恢复搜索前的滚动位置；选中项通常已在视口内
-        [bezel scrollToFirstVisibleIndex:[bezelModel firstVisibleIndex]];
+        // 恢复搜索前的滚动位置合并进同一次刷新，避免列表更新后又独立滚动一次
+        [self refreshBezelFromModelWithFirstVisibleIndex:[bezelModel firstVisibleIndex]];
     } else {
         [self hideApp];
     }
@@ -1626,9 +1626,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     [bezel hidePreviewAnimated:NO];
     [bezelModel setQuery:newQuery];
     [self syncStackPositionWithSelection];
-    [self refreshBezelFromModel];
-    // 清空查询时模型会恢复搜索前的 firstVisible；搜索时回到顶部
-    [bezel scrollToFirstVisibleIndex:[bezelModel firstVisibleIndex]];
+    // 清空查询时模型会恢复搜索前的 firstVisible；搜索时回到顶部；合并为单次批量刷新
+    [self refreshBezelFromModelWithFirstVisibleIndex:[bezelModel firstVisibleIndex]];
 }
 
 - (void)bezelSearchFieldDidBeginEditing
@@ -1930,6 +1929,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)refreshBezelFromModel
 {
+    [self refreshBezelFromModelWithFirstVisibleIndex:NSNotFound];
+}
+
+- (void)refreshBezelFromModelWithFirstVisibleIndex:(NSInteger)firstVisibleIndex
+{
     if ( ! isBezelDisplayed || bezelModel == nil ) {
         return;
     }
@@ -1937,7 +1941,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
                  selectedIndex:[bezelModel selectedIndex]
                          query:[bezelModel query]
                         filter:[bezelModel filter]
-                    totalCount:[[bezelModel clippings] count]];
+                    totalCount:[[bezelModel clippings] count]
+             firstVisibleIndex:firstVisibleIndex];
     [self refreshPreviewAfterSelection];
 }
 

@@ -206,6 +206,10 @@
 
 - (void)setFilter:(PastePalBezelFilter)newFilter
 {
+    // 相同筛选不重建结果也不重置选中/滚动状态；重复点击当前筛选不应跳回顶部
+    if (filter == newFilter) {
+        return;
+    }
     filter = newFilter;
     [self rebuildFilteredIndexes];
     [self resetSelectionToTop];
