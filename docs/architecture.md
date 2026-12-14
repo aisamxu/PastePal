@@ -218,12 +218,13 @@ ellipsis so it is clear that more content follows.
 The five-segment filter is a custom-drawn `NSSegmentedControl`: the pill
 background stays close to the panel tone, and only the selected segment is
 lifted with a slightly brighter chip, so it never outshines the accent-filled
-selected row. The list uses the system overlay scroller
-(`NSScrollerStyleOverlay`) with autohiding, so no bar is visible at rest and a
-floating knob appears while scrolling. A scroll-view subclass keeps that style
-when AppKit would downgrade to legacy for a mouse-only setup; an explicit
-"Always show scroll bars" preference is left untouched, and the knob is light
-in dark mode.
+selected row. The system scroller is hidden and the list draws a 3-point
+floating indicator at the right edge instead. It stays hidden at rest, appears
+when a wheel/trackpad scroll or keyboard navigation actually moves the list,
+sizes its thumb from the visible proportion of the content, and fades out
+after 0.9 seconds without scrolling. The indicator ignores mouse hit-testing,
+so clicking the edge still selects the row. Reduce Motion hides it without the
+fade.
 
 The selected row is drawn by its backing layer: the system accent color fills
 the row at 20% alpha (12% in light mode) with a 1-point inset outline at 55%

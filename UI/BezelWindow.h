@@ -15,6 +15,7 @@
 @class BezelGridItemView;
 @class BezelPreviewView;
 @class BezelEmptyView;
+@class BezelScrollIndicatorView;
 @class BezelRootView;
 
 @protocol BezelWindowDelegate <NSWindowDelegate>
@@ -68,6 +69,7 @@
     NSView *documentView;
     BezelEmptyView *emptyView;
     BezelPreviewView *previewView;
+    BezelScrollIndicatorView *scrollIndicator;
 
     NSArray *clippings;
     // 收藏条目：只用于行内星标显示，不参与列表与导航

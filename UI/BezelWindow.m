@@ -305,7 +305,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)startPreviewFrameAnimationToFrame:(NSRect)targetFrame;
 - (void)stopPreviewFrameAnimation;
 - (void)finishPreviewFrameAnimation:(NSAnimation *)animation;
-- (void)updateScrollerStyle;
+- (void)updateScrollIndicator;
+- (void)revealScrollIndicator;
+- (void)fadeOutScrollIndicator;
+- (void)hideScrollIndicatorImmediately;
+- (void)clipViewBoundsChanged:(NSNotification *)notification;
 - (void)scrollSelectedIntoView;
 - (CGFloat)listViewportHeight;
 - (NSRect)frameForIndex:(NSInteger)index;
@@ -489,28 +493,58 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 @end
 
-// 只有用户明确选择“始终显示”才保留 legacy 常驻滚动条；
-// “自动 / 滚动时”统一用悬浮式，避免外接鼠标时浮窗里一直挂着滚动条。
-// 不能只看 +preferredScrollerStyle：它把“自动 + 仅鼠标”也判成 legacy。
-static BOOL BezelShouldUseOverlayScrollers(void)
+// 3pt 悬浮细指示条：只在滚动时浮现，停止后淡出；不参与鼠标命中
+@interface BezelScrollIndicatorView : NSView
+@end
+
+@implementation BezelScrollIndicatorView
+
+- (id)initWithFrame:(NSRect)frameRect
 {
-    NSString *showScrollBars = [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleShowScrollBars"];
-    return ![showScrollBars isEqualToString:@"Always"];
+    self = [super initWithFrame:frameRect];
+    if (self) {
+        [self setWantsLayer:YES];
+        [self setHidden:YES];
+        [self setAlphaValue:0.0];
+    }
+    return self;
 }
 
-// 系统首选样式变化时 AppKit 会向所有 NSScrollView 下发 setScrollerStyle:；
-// 这里按浮窗策略截住 legacy 降级，滚轮真正滚动时仍由系统浮现滚动条
-@interface BezelScrollView : NSScrollView
+- (NSView *)hitTest:(NSPoint)point
+{
+    // 纯视觉提示，点击右侧边缘仍应落到列表行上
+    return nil;
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:[self bounds]
+                                                         xRadius:1.5
+                                                         yRadius:1.5];
+    [BezelGray(1.0, 0.26, 0.0, 0.28) set];
+    [path fill];
+}
+
+@end
+
+// 滚动视图只用于捕捉滚轮/触控板滚动，通知窗口浮现细指示条
+@interface BezelScrollView : NSScrollView {
+    BezelWindow *owner; // 窗口持有滚动视图，assign 避免循环引用
+}
+- (void)setOwner:(BezelWindow *)newOwner;
 @end
 
 @implementation BezelScrollView
 
-- (void)setScrollerStyle:(NSScrollerStyle)scrollerStyle
+- (void)setOwner:(BezelWindow *)newOwner
 {
-    if (BezelShouldUseOverlayScrollers()) {
-        scrollerStyle = NSScrollerStyleOverlay;
-    }
-    [super setScrollerStyle:scrollerStyle];
+    owner = newOwner;
+}
+
+- (void)scrollWheel:(NSEvent *)event
+{
+    [super scrollWheel:event];
+    [owner revealScrollIndicator];
 }
 
 @end
@@ -1661,23 +1695,31 @@ static BOOL BezelShouldUseOverlayScrollers(void)
         [rootView addSubview:filterControl];
 
         scrollView = [[BezelScrollView alloc] initWithFrame:NSZeroRect];
+        [(BezelScrollView *)scrollView setOwner:self];
         [scrollView setDrawsBackground:NO];
         [scrollView setBorderType:NSNoBorder];
-        // 使用系统悬浮滚动条：平时隐藏，滚动时出现，并尊重系统滚动条偏好
-        [scrollView setHasVerticalScroller:YES];
+        // 系统滚动条完全隐藏，改由 3pt 细指示条在滚动时提示内容位置
+        [scrollView setHasVerticalScroller:NO];
         [scrollView setHasHorizontalScroller:NO];
-        [scrollView setAutohidesScrollers:YES];
-        [scrollView setScrollerStyle:NSScrollerStyleOverlay];
         // 宽度只由 layoutContent 控制，避免动画中 AppKit 先把列表拉进预览区
         [scrollView setAutoresizingMask:NSViewHeightSizable];
         documentView = [[BezelFlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, contentRect.size.width, 0.0)];
         [scrollView setDocumentView:documentView];
         [scrollView setHidden:YES];
         [rootView addSubview:scrollView];
+        // 滚动偏移变化时只更新细条位置；是否显示由滚动/键盘操作决定
+        [[scrollView contentView] setPostsBoundsChangedNotifications:YES];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(clipViewBoundsChanged:)
+                                                     name:NSViewBoundsDidChangeNotification
+                                                   object:[scrollView contentView]];
 
         emptyView = [[BezelEmptyView alloc] initWithFrame:NSZeroRect];
         [emptyView setAutoresizingMask:NSViewHeightSizable];
         [rootView addSubview:emptyView];
+
+        scrollIndicator = [[BezelScrollIndicatorView alloc] initWithFrame:NSZeroRect];
+        [rootView addSubview:scrollIndicator];
 
         previewView = [[BezelPreviewView alloc] initWithFrame:NSZeroRect];
         [previewView setHidden:YES];
@@ -1706,6 +1748,7 @@ static BOOL BezelShouldUseOverlayScrollers(void)
 
 - (void)dealloc
 {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [self stopPreviewFrameAnimation];
     [rootView release];
@@ -1718,6 +1761,7 @@ static BOOL BezelShouldUseOverlayScrollers(void)
     [scrollView release];
     [documentView release];
     [emptyView release];
+    [scrollIndicator release];
     [previewView release];
     [clippings release];
     [favoriteClippings release];
@@ -1869,7 +1913,13 @@ static BOOL BezelShouldUseOverlayScrollers(void)
         id row = [rowViews objectAtIndex:i];
         [row setSelected:(selectedIndex != NSNotFound && i == selectedIndex) animated:animated];
     }
+    CGFloat offsetBefore = NSMinY([[scrollView contentView] bounds]);
     [self scrollSelectedIntoView];
+    CGFloat offsetAfter = NSMinY([[scrollView contentView] bounds]);
+    // 只有 list 真的发生滚动时才浮现指示条，视口内移动选中不打扰
+    if (fabs(offsetAfter - offsetBefore) > 0.5) {
+        [self revealScrollIndicator];
+    }
 }
 
 - (NSInteger)selectedIndex
@@ -2181,16 +2231,98 @@ static BOOL BezelShouldUseOverlayScrollers(void)
     [self scrollSelectedIntoView];
 }
 
-#pragma mark - 外观
+#pragma mark - 滚动指示条
 
-- (void)updateScrollerStyle
+- (void)updateScrollIndicator
 {
-    if (scrollView == nil) {
+    if (scrollIndicator == nil) {
         return;
     }
-    [scrollView setScrollerStyle:(BezelShouldUseOverlayScrollers() ? NSScrollerStyleOverlay
-                                                                   : NSScrollerStyleLegacy)];
+    if ([clippings count] == 0 || [scrollView isHidden]) {
+        [self hideScrollIndicatorImmediately];
+        return;
+    }
+
+    NSClipView *clipView = [scrollView contentView];
+    CGFloat viewport = NSHeight([clipView bounds]);
+    CGFloat documentHeight = NSHeight([documentView frame]);
+    if (documentHeight <= viewport + 0.5) {
+        [self hideScrollIndicatorImmediately];
+        return;
+    }
+
+    // 指示条只在列表区内浮动：上下各留 6pt，高度随可见比例变化
+    CGFloat contentHeight = MAX(0.0, NSHeight([rootView bounds]) - BezelHeaderHeight);
+    CGFloat trackHeight = MAX(0.0, contentHeight - 12.0);
+    CGFloat thumbHeight = MAX(24.0, trackHeight * viewport / documentHeight);
+    thumbHeight = MIN(thumbHeight, trackHeight);
+    CGFloat offset = NSMinY([clipView bounds]);
+    CGFloat progress = (documentHeight > viewport) ? offset / (documentHeight - viewport) : 0.0;
+    progress = MAX(0.0, MIN(1.0, progress));
+    CGFloat y = 6.0 + (trackHeight - thumbHeight) * (1.0 - progress);
+    [scrollIndicator setFrame:NSMakeRect([self mainWidth] - 6.0, y, 3.0, thumbHeight)];
 }
+
+- (void)revealScrollIndicator
+{
+    if (scrollIndicator == nil || [clippings count] == 0 || [scrollView isHidden]) {
+        return;
+    }
+    NSClipView *clipView = [scrollView contentView];
+    if (NSHeight([documentView frame]) <= NSHeight([clipView bounds]) + 0.5) {
+        return;
+    }
+
+    [self updateScrollIndicator];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(fadeOutScrollIndicator)
+                                               object:nil];
+    // 取消上一次淡出，重新从完全不透明开始计时
+    [scrollIndicator.layer removeAllAnimations];
+    [scrollIndicator setAlphaValue:1.0];
+    [scrollIndicator setHidden:NO];
+    [self performSelector:@selector(fadeOutScrollIndicator)
+               withObject:nil
+               afterDelay:0.9];
+}
+
+- (void)fadeOutScrollIndicator
+{
+    if ([scrollIndicator isHidden]) {
+        return;
+    }
+    if (BezelReduceMotion()) {
+        [scrollIndicator setHidden:YES];
+        return;
+    }
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        [context setDuration:0.25];
+        [[scrollIndicator animator] setAlphaValue:0.0];
+    } completionHandler:^{
+        // 淡出期间又发生滚动时，reveal 已把 alpha 拉回 1，这里不要误隐藏
+        if ([scrollIndicator alphaValue] < 0.01) {
+            [scrollIndicator setHidden:YES];
+        }
+    }];
+}
+
+- (void)hideScrollIndicatorImmediately
+{
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(fadeOutScrollIndicator)
+                                               object:nil];
+    [scrollIndicator.layer removeAllAnimations];
+    [scrollIndicator setAlphaValue:0.0];
+    [scrollIndicator setHidden:YES];
+}
+
+- (void)clipViewBoundsChanged:(NSNotification *)notification
+{
+    // 偏移变化只同步指示条位置；是否浮现由滚动操作触发
+    [self updateScrollIndicator];
+}
+
+#pragma mark - 外观
 
 - (void)applyWindowAppearance
 {
@@ -2209,12 +2341,10 @@ static BOOL BezelShouldUseOverlayScrollers(void)
                                                                  : NSAppearanceNameVibrantLight)]];
     }
     [effectView setMaterial:(dark ? NSVisualEffectMaterialDark : NSVisualEffectMaterialLight)];
-    // 系统滚动条旋钮在深色背景上用浅色，浅色背景交回系统默认
-    [self updateScrollerStyle];
-    [scrollView setScrollerKnobStyle:(dark ? NSScrollerKnobStyleLight : NSScrollerKnobStyleDefault)];
-    // 背景与分类胶囊按当前主题重绘
+    // 背景、分类胶囊与滚动指示条按当前主题重绘
     [backgroundView setNeedsDisplay:YES];
     [filterControl setNeedsDisplay:YES];
+    [scrollIndicator setNeedsDisplay:YES];
 }
 
 - (void)refreshStaticThemeColors
@@ -2297,6 +2427,7 @@ static BOOL BezelShouldUseOverlayScrollers(void)
 
     [previewView setFrame:NSMakeRect(mainWidth, 0.0, BezelPreviewWidth, height)];
     [previewView setHidden:!(previewVisible || previewClosing)];
+    [self updateScrollIndicator];
 }
 
 #pragma mark - 内容构建
@@ -2364,6 +2495,7 @@ static BOOL BezelShouldUseOverlayScrollers(void)
         [scrollView setHidden:YES];
         [emptyView setHidden:NO];
         [documentView setFrame:NSMakeRect(0.0, 0.0, [self mainWidth], 0.0)];
+        [self updateScrollIndicator];
         return;
     }
 
@@ -2416,6 +2548,7 @@ static BOOL BezelShouldUseOverlayScrollers(void)
         documentHeight = viewportHeight;
     }
     [documentView setFrame:NSMakeRect(0.0, 0.0, mainWidth, documentHeight)];
+    [self updateScrollIndicator];
 }
 
 - (NSRect)frameForIndex:(NSInteger)index
