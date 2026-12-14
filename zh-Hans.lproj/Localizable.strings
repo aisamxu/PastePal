@@ -23,6 +23,8 @@
 "bezel.preview.delete" = "删除";
 "bezel.preview.close" = "关闭预览";
 "bezel.preview.imageTitle" = "图片";
+"bezel.preview.textTitle" = "文本";
+"bezel.preview.linkTitle" = "链接";
 "bezel.preview.dimensions" = "%d × %d 像素";
 "bezel.preview.source" = "来自 %@";
 "bezel.empty.query.title" = "没有找到“%@”";

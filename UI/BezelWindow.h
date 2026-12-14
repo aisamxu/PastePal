@@ -84,10 +84,17 @@
     NSInteger totalCount;
     BOOL showingGrid;
     BOOL previewVisible;
+    // 预览收起动画进行中：列表仍按 760 布局，预览保持可见直到动画结束
+    BOOL previewClosing;
+    // 预览开合的窗口尺寸动画；窗口持有，delegate 为 assign
+    NSAnimation *frameAnimation;
     BOOL suppressSearchNotifications;
     BOOL didLayoutOnce;
     BOOL applyingAppearance;
 }
+
+// 列表/搜索/图片网格共用的基础窗口尺寸（760×600）
++ (NSSize)defaultWindowSize;
 
 - (id)initWithContentRect:(NSRect)contentRect;
 
@@ -123,9 +130,12 @@
 
 - (void)showPreviewForClipping:(PastePalClipping *)clipping
                          image:(NSImage *)image
+                          text:(NSString *)text
                        details:(NSArray *)details
                          title:(NSString *)title;
+// 默认带动画；搜索词/筛选变化时用 hidePreviewAnimated:NO 立即让位
 - (void)hidePreview;
+- (void)hidePreviewAnimated:(BOOL)animated;
 
 // 偏好变化后重新读取截断方式、行密度等并刷新
 - (void)reloadPreferences;

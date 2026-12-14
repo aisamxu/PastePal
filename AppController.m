@@ -35,6 +35,9 @@ static NSString *PastePalLocalized(NSString *key, NSString *fallback)
     return NSLocalizedStringWithDefaultValue(key, nil, [NSBundle mainBundle], fallback, @"");
 }
 
+// 文本预览只排版前 2 万字符，足够填满预览区并限制超长剪贴内容的排版成本
+static const NSUInteger BezelPreviewTextMaxLength = 20000;
+
 // 当前界面语言对应的 locale，用于日期等与 App 语言一致的格式化
 static NSLocale *PastePalDisplayLocale(void)
 {
@@ -78,6 +81,9 @@ static NSLocale *PastePalDisplayLocale(void)
 // 预览
 -(void)togglePreviewForSelected;
 -(void)refreshPreviewAfterSelection;
+-(BOOL)presentPreviewForClipping:(PastePalClipping *)clipping;
+-(NSString *)previewTextForClipping:(PastePalClipping *)clipping;
+-(NSString *)previewTitleForClipping:(PastePalClipping *)clipping;
 -(NSArray *)imageMetadataPartsForClipping:(PastePalClipping *)clipping;
 -(NSArray *)previewDetailsForClipping:(PastePalClipping *)clipping;
 -(NSString *)formatNameForUTI:(NSString *)uti;
@@ -466,7 +472,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 -(IBAction) setupBezel:(id)sender
 {
     // 新浮窗尺寸由内容状态决定（列表/搜索/空结果/预览），这里给固定初始尺寸
-    NSRect windowFrame = NSMakeRect(0, 0, 800, 642);
+    NSSize defaultSize = [BezelWindow defaultWindowSize];
+    NSRect windowFrame = NSMakeRect(0, 0, defaultSize.width, defaultSize.height);
     bezel = [[BezelWindow alloc] initWithContentRect:windowFrame];
 
     [bezel trueCenter];
@@ -1585,7 +1592,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)bezelFilterDidChange:(PastePalBezelFilter)newFilter
 {
-    [bezel hidePreview];
+    // 切筛选立即收起预览，避免与列表重建、窗口高度变化叠加动画
+    [bezel hidePreviewAnimated:NO];
     // 离开当前筛选前先记下它的选中项；搜索词存在时保留该筛选原有的记忆
     if ( [[bezelModel query] length] == 0 ) {
         [self rememberCurrentBezelSelection];
@@ -1607,7 +1615,8 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)bezelQueryDidChange:(NSString *)newQuery
 {
-    [bezel hidePreview];
+    // 打字过程中预览立即让位，窗口高度变化不走 160ms 动画
+    [bezel hidePreviewAnimated:NO];
     [bezelModel setQuery:newQuery];
     [self syncStackPositionWithSelection];
     [self refreshBezelFromModel];
@@ -1688,25 +1697,14 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void)togglePreviewForSelected
 {
     PastePalClipping *clipping = [bezelModel selectedClipping];
-    if ( clipping == nil || ![clipping isImage] ) {
+    if ( clipping == nil ) {
         return;
     }
     if ( [bezel isPreviewVisible] ) {
         [bezel hidePreview];
         return;
     }
-    NSImage *image = [self bezelPreviewImageForClipping:clipping];
-    if ( image == nil ) {
-        return;
-    }
-    NSString *title = [clipping bezelDisplayString];
-    if ( [title length] == 0 ) {
-        title = PastePalLocalized(@"bezel.preview.imageTitle", @"Image");
-    }
-    [bezel showPreviewForClipping:clipping
-                            image:image
-                          details:[self previewDetailsForClipping:clipping]
-                            title:title];
+    [self presentPreviewForClipping:clipping];
 }
 
 - (void)refreshPreviewAfterSelection
@@ -1715,23 +1713,60 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         return;
     }
     PastePalClipping *clipping = [bezelModel selectedClipping];
-    if ( clipping == nil || ![clipping isImage] ) {
+    // 文本/链接预览同样支持；只有图片取图失败或选中项消失时收起
+    if ( clipping == nil || ![self presentPreviewForClipping:clipping] ) {
         [bezel hidePreview];
-        return;
     }
-    NSImage *image = [self bezelPreviewImageForClipping:clipping];
-    if ( image == nil ) {
-        [bezel hidePreview];
-        return;
+}
+
+- (BOOL)presentPreviewForClipping:(PastePalClipping *)clipping
+{
+    if ( clipping == nil ) {
+        return NO;
     }
-    NSString *title = [clipping bezelDisplayString];
-    if ( [title length] == 0 ) {
-        title = PastePalLocalized(@"bezel.preview.imageTitle", @"Image");
+
+    NSImage *image = nil;
+    NSString *text = nil;
+    if ( [clipping isImage] ) {
+        image = [self bezelPreviewImageForClipping:clipping];
+        // 图片文件缺失时不开空预览，也不退化成文本占位
+        if ( image == nil ) {
+            return NO;
+        }
+    } else {
+        text = [self previewTextForClipping:clipping];
     }
+
     [bezel showPreviewForClipping:clipping
                             image:image
+                             text:text
                           details:[self previewDetailsForClipping:clipping]
-                            title:title];
+                            title:[self previewTitleForClipping:clipping]];
+    return YES;
+}
+
+- (NSString *)previewTextForClipping:(PastePalClipping *)clipping
+{
+    NSString *contents = [clipping contents];
+    if ( [contents length] <= BezelPreviewTextMaxLength ) {
+        return contents ? contents : @"";
+    }
+    // 按组合字符序列截断，避免切开 emoji 的组合字符或代理对
+    NSRange range = [contents rangeOfComposedCharacterSequencesForRange:
+                     NSMakeRange(0, BezelPreviewTextMaxLength)];
+    return [contents substringWithRange:range];
+}
+
+- (NSString *)previewTitleForClipping:(PastePalClipping *)clipping
+{
+    if ( [clipping isImage] ) {
+        NSString *title = [clipping bezelDisplayString];
+        return [title length] > 0 ? title : PastePalLocalized(@"bezel.preview.imageTitle", @"Image");
+    }
+    if ( [clipping isLink] ) {
+        return PastePalLocalized(@"bezel.preview.linkTitle", @"Link");
+    }
+    return PastePalLocalized(@"bezel.preview.textTitle", @"Text");
 }
 
 - (NSArray *)imageMetadataPartsForClipping:(PastePalClipping *)clipping

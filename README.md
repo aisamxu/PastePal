@@ -21,7 +21,8 @@ AppKit.
   picked, and each filter restores its own last selection
 - Optional wraparound navigation with Up/Down (first and last items adjacent)
 - Image rows sized by aspect ratio, with dimensions, format, and size beneath
-  each image, plus a side preview with source and paste/favorite/delete actions
+  each image, plus a side preview of images, text, and links with source and
+  paste/favorite/delete actions
 - Favorites, merge, delete, and clear
 - English and Simplified Chinese interfaces with an in-app language switch
   (PastePal restarts to apply the change)
@@ -77,7 +78,7 @@ Then turn the PastePal login item off and on again in System Settings.
 - Copy normally. PastePal records text and images in the background.
 - Press Shift-Command-V to open the bezel. It reopens at the clipping you
   selected or pasted last. Use Up/Down (or `j`/`k`) to browse, Left/Right to
-  switch filters, Return to paste, Space to preview an image, `F` to move the
+  switch filters, Return to paste, Space to preview the selected clipping, `F` to move the
   selection to favorites, Backspace to delete it, and Esc to clear the search
   or close.
 - Click a filter or type in the search field to narrow the list. Command-1

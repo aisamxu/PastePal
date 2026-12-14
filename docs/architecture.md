@@ -171,15 +171,32 @@ above it therefore look unchanged, while the slider's lightest position removes
 the gradient and the vibrancy entirely, so the content behind the panel shows
 through. Text is never faded.
 
-Fixed sizes keep layout deterministic:
+The bezel uses one 760-point width for the list, grid, and search; only the
+preview extends it to the right:
 
 | State | Size |
 | --- | --- |
-| List | 872 × 642 |
-| Search with results | 872 × 438 |
-| Search with no results | 872 × 302 |
-| Image grid | 872 × 642 |
-| Image preview open | 1120 × 642 (800 list + 320 preview) |
+| List | 760 × 600 |
+| Image grid | 760 × 600 |
+| Search with results | 760 × adaptive height |
+| Search with no results | 760 × 280 |
+| Preview open (image, text, or link) | 1060 × 600 (760 list + 300 preview) |
+
+Search height is `72 + 16 + min(resultCount, maxRows) × rowHeight`, where the
+16 points are the list insets above and below the rows. `maxRows` keeps only
+complete rows that fit the 600-point base height (10 comfortable rows at 51
+points, 11 compact rows at 43 points), and the result is clamped to 280–600.
+Zero to three results therefore open at 280 points, and larger counts grow one
+row at a time without exposing a half row.
+
+Opening the preview keeps the list at exactly 760 points: the preview is
+revealed from the right by widening the window to 1060 over 160 ms ease-out,
+so the list neither narrows nor reflows. The left edge stays fixed and the
+window shifts left as a whole only when the right edge would cross the
+screen's visible frame. Closing reverses the width animation and clips the
+preview away from the right; Reduce Motion applies the new frame immediately.
+Search and filter changes hide the preview without animating, so the search
+height follows the new result count at once.
 
 The layout consists of a 72-point header (brand, search field, five-segment
 filter: All, Text, Images, Links, ★ Favorites) and a scrolling list that fills
@@ -209,8 +226,12 @@ macOS accent-color setting.
 
 The Images filter switches to a two-column grid of 240-point cards; each card
 shows the thumbnail, a timestamp in the top-right corner, and the same accent
-fill and 1-point outline when selected. Space opens the side preview, which
-shows the full image and metadata plus Paste/Favorite/Delete buttons.
+fill and 1-point outline when selected. Space opens the side preview for every
+clipping kind, with source/time metadata and Paste/Favorite/Delete buttons.
+Image entries show the full image. Text and link entries show up to 20,000
+UTF-16 characters in the same 280-point media slot; text that does not fit is
+cut at the last visible line and ends with an ellipsis. Arrowing between
+entries updates the content in place without resizing the window.
 
 ### Model and navigation
 

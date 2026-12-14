@@ -15,15 +15,18 @@
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
 
-// 固定尺寸与行高：按设计稿以 10 行视口为基准；底栏已移除，列表填满剩余空间
+// 基础尺寸：列表、搜索、图片网格共用 760 宽；预览仅在此基础上向右追加 300
 static const CGFloat BezelHeaderHeight = 72.0;
-static const CGFloat BezelNormalWidth = 872.0;
-static const CGFloat BezelNormalHeight = 642.0;
-static const CGFloat BezelSearchHeight = 438.0;
-static const CGFloat BezelEmptyHeight = 302.0;
-// 预览打开时列表仍保持 800 宽，右侧让出 320 预览栏
-static const CGFloat BezelPreviewWidth = 320.0;
-static const CGFloat BezelPreviewWindowWidth = 1120.0;
+static const CGFloat BezelBaseWidth = 760.0;
+static const CGFloat BezelBaseHeight = 600.0;
+// 搜索无结果或结果很少时的下限；有结果时按完整行数在 280...600 间自适应
+static const CGFloat BezelSearchMinHeight = 280.0;
+// 预览栏宽度；预览总宽 = BezelBaseWidth + BezelPreviewWidth
+static const CGFloat BezelPreviewWidth = 300.0;
+// 列表内容区上下内边距，需与 rebuildContent 的行布局保持一致
+static const CGFloat BezelListVerticalInset = 8.0;
+// 预览开合的窗口尺寸动画时长
+static const NSTimeInterval BezelPreviewAnimationDuration = 0.16;
 static const CGFloat BezelRowHeightComfortable = 51.0;
 static const CGFloat BezelRowHeightCompact = 43.0;
 static const CGFloat BezelListInset = 10.0;
@@ -54,6 +57,20 @@ static CGFloat BezelRowHeight(void)
 {
     NSInteger density = [[NSUserDefaults standardUserDefaults] integerForKey:@"bezelRowDensity"];
     return density == 1 ? BezelRowHeightCompact : BezelRowHeightComfortable;
+}
+
+// 搜索结果窗口高度：顶栏 + 上下内边距 + 完整行高；先封顶行数，避免底部露出半行
+// 舒适密度最多 10 行、紧凑最多 11 行；结果很少时用 280 兜底
+static CGFloat BezelSearchWindowHeight(NSInteger resultCount, CGFloat rowHeight)
+{
+    if (resultCount <= 0) {
+        return BezelSearchMinHeight;
+    }
+    CGFloat chrome = BezelHeaderHeight + BezelListVerticalInset * 2.0;
+    NSInteger maxRows = (NSInteger)floor((BezelBaseHeight - chrome) / rowHeight);
+    maxRows = MAX(1, maxRows);
+    NSInteger rows = MIN(resultCount, maxRows);
+    return MAX(BezelSearchMinHeight, MIN(BezelBaseHeight, chrome + rows * rowHeight));
 }
 
 static NSInteger BezelTruncationMode(void)
@@ -270,7 +287,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 #pragma mark - 浮窗私有接口
 
 // 子视图与窗口同文件，先声明窗口的内部方法，避免各自重复实现
-@interface BezelWindow () <NSSearchFieldDelegate>
+@interface BezelWindow () <NSSearchFieldDelegate, NSAnimationDelegate>
 - (void)layoutContent;
 - (void)rebuildContent;
 - (void)rowClickedAtIndex:(NSInteger)index clickCount:(NSInteger)clickCount;
@@ -281,7 +298,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (NSImage *)thumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
 - (CGFloat)mainWidth;
 - (CGFloat)gridCardHeight;
+- (NSSize)desiredWindowSize;
+- (NSRect)desiredWindowFrame;
 - (void)applyDesiredWindowSize;
+- (void)applyDesiredWindowSizeAnimated:(BOOL)animated;
+- (void)startPreviewFrameAnimationToFrame:(NSRect)targetFrame;
+- (void)stopPreviewFrameAnimation;
+- (void)finishPreviewFrameAnimation:(NSAnimation *)animation;
 - (void)updateScrollIndicator;
 - (void)scrollSelectedIntoView;
 - (CGFloat)listViewportHeight;
@@ -1163,8 +1186,57 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 #pragma mark - 预览栏
 
+// 文本预览：固定槽位内按行排版，超出最后可见行时截断并追加省略号
+@interface BezelPreviewTextView : BezelFlippedView {
+    NSString *text;
+}
+- (void)setText:(NSString *)newText;
+@end
+
+@implementation BezelPreviewTextView
+
+- (void)dealloc
+{
+    [text release];
+    [super dealloc];
+}
+
+- (void)setText:(NSString *)newText
+{
+    NSString *copied = [newText copy];
+    [text release];
+    text = copied;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    if ([text length] == 0) {
+        return;
+    }
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    [style setLineBreakMode:NSLineBreakByWordWrapping];
+    // 固定行高，末行省略位置在不同文本间保持稳定
+    [style setMinimumLineHeight:18.0];
+    [style setMaximumLineHeight:18.0];
+    NSDictionary *attributes = [NSDictionary dictionaryWithObjectsAndKeys:
+        [NSFont systemFontOfSize:12.5], NSFontAttributeName,
+        BezelGray(1.0, 0.88, 0.0, 0.82), NSForegroundColorAttributeName,
+        style, NSParagraphStyleAttributeName, nil];
+    [style release];
+    // 末行截断必须同时带 UsesLineFragmentOrigin 与 TruncatesLastVisibleLine
+    [text drawWithRect:[self bounds]
+               options:(NSStringDrawingUsesLineFragmentOrigin |
+                        NSStringDrawingTruncatesLastVisibleLine |
+                        NSStringDrawingUsesFontLeading)
+            attributes:attributes];
+}
+
+@end
+
 @interface BezelPreviewView : NSView {
     NSImageView *imageView;
+    BezelPreviewTextView *textView;
     NSTextField *titleField;
     NSTextField *detailsField;
     NSButton *pasteButton;
@@ -1172,7 +1244,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSButton *deleteButton;
     NSButton *closeButton;
 }
-- (void)updateWithImage:(NSImage *)image details:(NSArray *)details title:(NSString *)title;
+- (void)updateWithImage:(NSImage *)image
+                   text:(NSString *)text
+                details:(NSArray *)details
+                  title:(NSString *)title;
 @end
 
 @implementation BezelPreviewView
@@ -1186,6 +1261,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [imageView setImageAlignment:NSImageAlignCenter];
         [imageView setEditable:NO];
         [self addSubview:imageView];
+
+        // 文本与图片共用同一个媒体槽位，同一时间只显示其一
+        textView = [[BezelPreviewTextView alloc] initWithFrame:NSZeroRect];
+        [textView setHidden:YES];
+        [self addSubview:textView];
 
         titleField = [[NSTextField alloc] initWithFrame:NSZeroRect];
         [titleField setEditable:NO];
@@ -1248,6 +1328,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)dealloc
 {
     [imageView release];
+    [textView release];
     [titleField release];
     [detailsField release];
     [pasteButton release];
@@ -1257,9 +1338,17 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [super dealloc];
 }
 
-- (void)updateWithImage:(NSImage *)image details:(NSArray *)details title:(NSString *)title
+- (void)updateWithImage:(NSImage *)image
+                   text:(NSString *)text
+                details:(NSArray *)details
+                  title:(NSString *)title
 {
+    BOOL hasImage = (image != nil);
+    BOOL hasText = (!hasImage && [text length] > 0);
     [imageView setImage:image];
+    [imageView setHidden:!hasImage];
+    [textView setText:hasText ? text : @""];
+    [textView setHidden:!hasText];
     [titleField setStringValue:title ? title : @""];
     [detailsField setStringValue:[(details ? details : [NSArray array]) componentsJoinedByString:@"\n"]];
 }
@@ -1269,6 +1358,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     // 预览栏文字颜色在创建时设置，切换深浅主题后需要重新应用
     [titleField setTextColor:BezelGray(1.0, 0.92, 0.0, 0.85)];
     [detailsField setTextColor:BezelGray(1.0, 0.52, 0.0, 0.50)];
+    [textView setNeedsDisplay:YES];
     [self setNeedsDisplay:YES];
 }
 
@@ -1281,8 +1371,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     CGFloat buttonHeight = 30.0;
 
     [closeButton setFrame:NSMakeRect(bounds.size.width - 34.0, bounds.size.height - 30.0, 20.0, 20.0)];
-    [imageView setFrame:NSMakeRect(pad, bounds.size.height - pad - imageHeight,
-                                   bounds.size.width - pad * 2.0, imageHeight)];
+    // 图片与文本共用媒体槽位；文本再内缩 10pt 留出可读边距
+    NSRect mediaFrame = NSMakeRect(pad, bounds.size.height - pad - imageHeight,
+                                   bounds.size.width - pad * 2.0, imageHeight);
+    [imageView setFrame:mediaFrame];
+    [textView setFrame:NSInsetRect(mediaFrame, 10.0, 10.0)];
     [titleField setFrame:NSMakeRect(pad, bounds.size.height - pad - imageHeight - 10.0 - 38.0,
                                     bounds.size.width - pad * 2.0, 38.0)];
     [detailsField setFrame:NSMakeRect(pad, bounds.size.height - pad - imageHeight - 10.0 - 38.0 - 10.0 - 78.0,
@@ -1334,9 +1427,70 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 @end
 
+#pragma mark - 预览尺寸动画
+
+// 逐帧插值窗口 frame：手写布局依赖确定性的 setFrame:display: 回调，
+// 不依赖 NSWindow animator 的内部实现；NSAnimationEaseOut 即 160ms 的 ease-out
+@interface BezelWindowFrameAnimation : NSAnimation {
+    BezelWindow *owner; // assign：动画由窗口持有，避免循环引用
+    NSRect startFrame;
+    NSRect targetFrame;
+}
+- (id)initWithWindow:(BezelWindow *)window
+          startFrame:(NSRect)start
+         targetFrame:(NSRect)target;
+- (NSRect)targetFrame;
+@end
+
+@implementation BezelWindowFrameAnimation
+
+- (id)initWithWindow:(BezelWindow *)window
+          startFrame:(NSRect)start
+         targetFrame:(NSRect)target
+{
+    self = [super initWithDuration:BezelPreviewAnimationDuration
+                  animationCurve:NSAnimationEaseOut];
+    if (self) {
+        owner = window;
+        startFrame = start;
+        targetFrame = target;
+        [self setAnimationBlockingMode:NSAnimationNonblocking];
+        [self setFrameRate:60.0];
+    }
+    return self;
+}
+
+- (NSRect)targetFrame
+{
+    return targetFrame;
+}
+
+- (void)setCurrentProgress:(NSAnimationProgress)progress
+{
+    [super setCurrentProgress:progress];
+    if (owner == nil) {
+        return;
+    }
+    // currentValue 已按 NSAnimationEaseOut 曲线换算
+    CGFloat t = (CGFloat)[self currentValue];
+    NSRect frame = startFrame;
+    frame.origin.x += (targetFrame.origin.x - startFrame.origin.x) * t;
+    frame.origin.y += (targetFrame.origin.y - startFrame.origin.y) * t;
+    frame.size.width += (targetFrame.size.width - startFrame.size.width) * t;
+    frame.size.height += (targetFrame.size.height - startFrame.size.height) * t;
+    [owner setFrame:frame display:YES];
+}
+
+@end
+
 #pragma mark - 浮窗
 
 @implementation BezelWindow
+
++ (NSSize)defaultWindowSize
+{
+    return NSMakeSize(BezelBaseWidth, BezelBaseHeight);
+}
 
 - (id)initWithContentRect:(NSRect)contentRect
 {
@@ -1432,7 +1586,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [scrollView setHasHorizontalScroller:NO];
         [scrollView setAutohidesScrollers:YES];
         [scrollView setScrollerStyle:NSScrollerStyleOverlay];
-        [scrollView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+        // 宽度只由 layoutContent 控制，避免动画中 AppKit 先把列表拉进预览区
+        [scrollView setAutoresizingMask:NSViewHeightSizable];
         documentView = [[BezelFlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, contentRect.size.width, 0.0)];
         [scrollView setDocumentView:documentView];
         [scrollView setHidden:YES];
@@ -1445,7 +1600,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                                                    object:[scrollView contentView]];
 
         emptyView = [[BezelEmptyView alloc] initWithFrame:NSZeroRect];
-        [emptyView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+        [emptyView setAutoresizingMask:NSViewHeightSizable];
         [rootView addSubview:emptyView];
 
         scrollIndicator = [[BezelScrollIndicatorView alloc] initWithFrame:NSZeroRect];
@@ -1466,6 +1621,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         totalCount = 0;
         showingGrid = NO;
         previewVisible = NO;
+        previewClosing = NO;
+        frameAnimation = nil;
         suppressSearchNotifications = NO;
 
         [self applyWindowAppearance];
@@ -1477,6 +1634,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)dealloc
 {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self stopPreviewFrameAnimation];
     [rootView release];
     [effectView release];
     [backgroundView release];
@@ -1696,7 +1854,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         first = row * 2;
     } else {
         CGFloat rowHeight = BezelRowHeight();
-        first = (NSInteger)floor(MAX(0.0, offset - 8.0) / rowHeight);
+        first = (NSInteger)floor(MAX(0.0, offset - BezelListVerticalInset) / rowHeight);
     }
     if (first < 0) {
         first = 0;
@@ -1724,7 +1882,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         NSInteger row = index / 2;
         offset = 12.0 + row * ([self gridCardHeight] + BezelGridGap);
     } else {
-        offset = 8.0 + index * BezelRowHeight();
+        offset = BezelListVerticalInset + index * BezelRowHeight();
     }
     NSClipView *clipView = [scrollView contentView];
     CGFloat maxOffset = MAX(0.0, NSHeight([documentView frame]) - NSHeight([clipView bounds]));
@@ -1764,77 +1922,193 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (CGFloat)mainWidth
 {
-    return previewVisible ? MAX(300.0, NSWidth([rootView bounds]) - BezelPreviewWidth) : NSWidth([rootView bounds]);
+    CGFloat width = NSWidth([rootView bounds]);
+    if (previewVisible || previewClosing) {
+        // 展开/收起全过程都按右侧预留 300 计算，列表宽度恒为 760
+        return MAX(BezelBaseWidth, width - BezelPreviewWidth);
+    }
+    return MIN(width, BezelBaseWidth);
 }
 
-- (void)applyDesiredWindowSize
+- (NSSize)desiredWindowSize
 {
-    CGFloat width = previewVisible ? BezelPreviewWindowWidth : BezelNormalWidth;
-    CGFloat height = BezelNormalHeight;
+    CGFloat width = BezelBaseWidth;
     if (previewVisible) {
-        height = BezelNormalHeight;
-    } else if ([query length] > 0) {
-        height = ([clippings count] > 0) ? BezelSearchHeight : BezelEmptyHeight;
+        width += BezelPreviewWidth;
     }
+    CGFloat height = BezelBaseHeight;
+    if (!previewVisible && [query length] > 0) {
+        height = BezelSearchWindowHeight((NSInteger)[clippings count], BezelRowHeight());
+    }
+    return NSMakeSize(width, height);
+}
 
+- (NSRect)desiredWindowFrame
+{
+    NSSize size = [self desiredWindowSize];
     NSRect oldFrame = [self frame];
-    if (NSEqualSizes(oldFrame.size, NSMakeSize(width, height))) {
+    // 固定左边缘与顶边：宽度增加只向右生长，高度变化时底边移动
+    NSRect newFrame = NSMakeRect(oldFrame.origin.x,
+                                 NSMaxY(oldFrame) - size.height,
+                                 size.width, size.height);
+
+    NSScreen *screen = [self screen] ? [self screen] : [NSScreen mainScreen];
+    NSRect visible = [screen visibleFrame];
+    if (NSMaxX(newFrame) > NSMaxX(visible)) {
+        newFrame.origin.x = NSMaxX(visible) - size.width;
+    }
+    if (newFrame.origin.x < NSMinX(visible)) {
+        newFrame.origin.x = NSMinX(visible);
+    }
+    if (newFrame.origin.y < NSMinY(visible)) {
+        newFrame.origin.y = NSMinY(visible);
+    }
+    if (NSMaxY(newFrame) > NSMaxY(visible)) {
+        newFrame.origin.y = NSMaxY(visible) - size.height;
+    }
+    return newFrame;
+}
+
+- (void)stopPreviewFrameAnimation
+{
+    if (frameAnimation == nil) {
         return;
     }
-    CGFloat top = NSMaxY(oldFrame);
-    CGFloat left = oldFrame.origin.x;
-    NSRect newFrame = NSMakeRect(left, top - height, width, height);
-
-    NSRect screen = [[NSScreen mainScreen] visibleFrame];
-    if (NSMaxX(newFrame) > NSMaxX(screen)) {
-        newFrame.origin.x = NSMaxX(screen) - width;
-    }
-    if (newFrame.origin.x < NSMinX(screen)) {
-        newFrame.origin.x = NSMinX(screen);
-    }
-    if (newFrame.origin.y < NSMinY(screen)) {
-        newFrame.origin.y = NSMinY(screen);
-    }
-    if (NSMaxY(newFrame) > NSMaxY(screen)) {
-        newFrame.origin.y = NSMaxY(screen) - height;
-    }
-    [self setFrame:newFrame display:YES];
-    [self relayoutAndRebuild];
+    // 先清 delegate 与引用，避免 stopAnimation 回调重入完成逻辑
+    [frameAnimation setDelegate:nil];
+    NSAnimation *animation = frameAnimation;
+    frameAnimation = nil;
+    [animation stopAnimation];
+    [animation release];
 }
 
-- (void)showPreviewForClipping:(PastePalClipping *)clipping
-                         image:(NSImage *)image
-                       details:(NSArray *)details
-                         title:(NSString *)title
+- (void)startPreviewFrameAnimationToFrame:(NSRect)targetFrame
 {
-    previewVisible = YES;
-    [previewView updateWithImage:image details:details title:title];
-    [previewView setHidden:NO];
-    [self applyDesiredWindowSize];
-    // 宽度变化后列表/网格需要按新的 mainWidth 重排
+    [self stopPreviewFrameAnimation];
+    BezelWindowFrameAnimation *animation =
+        [[BezelWindowFrameAnimation alloc] initWithWindow:self
+                                              startFrame:[self frame]
+                                             targetFrame:targetFrame];
+    [animation setDelegate:self];
+    frameAnimation = animation;
+    [animation startAnimation];
+}
+
+- (void)finishPreviewFrameAnimation:(NSAnimation *)animation
+{
+    NSRect targetFrame = [(BezelWindowFrameAnimation *)animation targetFrame];
+    [animation setDelegate:nil];
+    frameAnimation = nil;
+    [animation autorelease];
+    previewClosing = NO;
+    // 落位到精确目标，避免插值末帧的浮点误差
+    [self setFrame:targetFrame display:YES];
+    if (!previewVisible) {
+        [previewView setHidden:YES];
+        [previewView updateWithImage:nil text:nil details:nil title:nil];
+    }
     [self rebuildContent];
     [self layoutContent];
     [self scrollSelectedIntoView];
     [self updateScrollIndicator];
 }
 
+- (void)animationDidEnd:(NSAnimation *)animation
+{
+    if (animation != frameAnimation) {
+        return;
+    }
+    [self finishPreviewFrameAnimation:animation];
+}
+
+- (void)animationDidStop:(NSAnimation *)animation
+{
+    if (animation != frameAnimation) {
+        return;
+    }
+    [self finishPreviewFrameAnimation:animation];
+}
+
+- (void)applyDesiredWindowSize
+{
+    NSRect target = [self desiredWindowFrame];
+
+    // 预览展开动画进行中且目标尺寸未变时不要打断（如收藏/删除后的内容刷新）
+    if (previewVisible && frameAnimation != nil &&
+        NSEqualSizes(target.size, [(BezelWindowFrameAnimation *)frameAnimation targetFrame].size)) {
+        [self layoutContent];
+        return;
+    }
+
+    [self stopPreviewFrameAnimation];
+    previewClosing = NO;
+    if (!previewVisible) {
+        [previewView setHidden:YES];
+        [previewView updateWithImage:nil text:nil details:nil title:nil];
+    }
+    if (!NSEqualRects([self frame], target)) {
+        [self setFrame:target display:YES];
+    }
+    [self relayoutAndRebuild];
+}
+
+- (void)applyDesiredWindowSizeAnimated:(BOOL)animated
+{
+    NSRect target = [self desiredWindowFrame];
+    if (NSEqualRects([self frame], target)) {
+        [self layoutContent];
+        return;
+    }
+    if (!animated || BezelReduceMotion()) {
+        [self applyDesiredWindowSize];
+        return;
+    }
+    [self startPreviewFrameAnimationToFrame:target];
+    // 第一帧就按新尺寸排版，避免沿用旧宽度
+    [self layoutContent];
+}
+
+- (void)showPreviewForClipping:(PastePalClipping *)clipping
+                         image:(NSImage *)image
+                          text:(NSString *)text
+                       details:(NSArray *)details
+                         title:(NSString *)title
+{
+    BOOL wasVisible = previewVisible;
+    previewVisible = YES;
+    previewClosing = NO;
+    [previewView updateWithImage:image text:text details:details title:title];
+    [previewView setHidden:NO];
+    // 预览固定在 x=760；窗口仍为 760 宽时完全在裁切区外，随宽度增加逐步揭示
+    [self layoutContent];
+    if (wasVisible) {
+        // 预览已展开时只换内容，不重启尺寸动画
+        [self updateScrollIndicator];
+        return;
+    }
+    [self applyDesiredWindowSizeAnimated:YES];
+}
+
 - (void)hidePreview
+{
+    [self hidePreviewAnimated:YES];
+}
+
+- (void)hidePreviewAnimated:(BOOL)animated
 {
     if (!previewVisible) {
         return;
     }
     previewVisible = NO;
-    [previewView setHidden:YES];
-    [previewView updateWithImage:nil details:nil title:nil];
-    [self applyDesiredWindowSize];
-    [self rebuildContent];
-    [self layoutContent];
-    [self scrollSelectedIntoView];
-    [self updateScrollIndicator];
+    // 收起动画期间列表仍按 760 布局，预览保持可见并被窗口右缘裁掉
+    previewClosing = animated && !BezelReduceMotion();
+    [self applyDesiredWindowSizeAnimated:animated];
 }
 
 - (void)reloadPreferences
 {
+    // 行密度变化会影响搜索态高度，先按最新行高重算窗口
+    [self applyDesiredWindowSize];
     [self rebuildContent];
     [self layoutContent];
     [self updateScrollIndicator];
@@ -1900,6 +2174,15 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 #pragma mark - 布局
 
+- (void)setFrame:(NSRect)frameRect display:(BOOL)flag
+{
+    [super setFrame:frameRect display:flag];
+    // 预览动画逐帧修改窗口 frame；手写布局不依赖 AppKit 的布局时机
+    if (rootView != nil) {
+        [self layoutContent];
+    }
+}
+
 - (void)relayoutAndRebuild
 {
     [rootView setNeedsLayout:YES];
@@ -1937,7 +2220,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [emptyView setFrame:NSMakeRect(0.0, 0.0, mainWidth, contentHeight)];
 
     [previewView setFrame:NSMakeRect(mainWidth, 0.0, BezelPreviewWidth, height)];
-    [previewView setHidden:!previewVisible];
+    [previewView setHidden:!(previewVisible || previewClosing)];
 
     CGFloat trackHeight = MAX(0.0, contentHeight - 12.0);
     [scrollIndicator setFrame:NSMakeRect(mainWidth - 6.0, 6.0, 3.0, trackHeight)];
@@ -2038,7 +2321,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         BOOL compact = (rowHeight == BezelRowHeightCompact);
         NSInteger truncationMode = BezelTruncationMode();
         BOOL showIcon = BezelShowSourceIcon();
-        CGFloat y = 8.0;
+        CGFloat y = BezelListVerticalInset;
         for (i = 0; i < count; i++) {
             PastePalClipping *clipping = [clippings objectAtIndex:i];
             BezelRowView *row = (BezelRowView *)[rowViews objectAtIndex:i];
@@ -2054,7 +2337,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
             [row setSelected:(i == selectedIndex) animated:NO];
             y += rowHeight;
         }
-        documentHeight = y + 8.0;
+        documentHeight = y + BezelListVerticalInset;
     }
 
     CGFloat viewportHeight = [self listViewportHeight];

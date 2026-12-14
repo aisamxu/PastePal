@@ -36,7 +36,7 @@ from the last clipping to the first and back; paging still stops at the ends.
 - **Home**: Jump to the newest clipping.
 - **End**: Jump to the oldest clipping.
 - **Return**: Paste the selected item and close the bezel.
-- **Space**: Open or close the image preview for the selected clipping.
+- **Space**: Open or close the side preview for the selected clipping.
 - **Esc**: Clear the search first; when the search is empty, close the bezel.
 - **Command-1** through **Command-9**: Paste the corresponding visible row
   directly.
@@ -63,7 +63,18 @@ history. Each filter remembers its last selection, so switching back restores
 the item you were on.
 
 When a search has no results, the bezel shrinks and shows the active search
-scope. Clearing the search restores the previous selection and scroll position.
+scope. With results, the height grows one row at a time up to the full list
+height. Clearing the search restores the previous selection and scroll position.
+
+**Preview**
+
+Press Space on any clipping to open the side preview. Image entries show the
+full image, dimensions, format, and byte size. Text and link entries show the
+clipboard text; when it is too long for the preview area, the last visible
+line ends with an ellipsis. Every preview shows the source application and
+timestamp with Paste, Favorite, and Delete buttons. Press Space again, Esc, or
+the close button to dismiss it. The list keeps its width while the preview
+opens, and the window width animates over 160 ms.
 
 **Images**
 
@@ -74,9 +85,8 @@ PastePal records clipboard images alongside text in the same history timeline.
   depending on their aspect ratio. Each row shows the image with its
   dimensions, format, and byte size underneath. Use Up/Down (or `j`/`k`) and
   the paging keys to move through the list; Left/Right switch filters.
-- Press Space to open the side preview. It shows the full image, dimensions,
-  format, byte size, source application, and timestamp, with Paste, Favorite,
-  and Delete buttons.
+- Press Space to open the side preview with the full image, dimensions,
+  format, byte size, source application, and timestamp.
 - Copying the same image again moves the existing entry to the top instead of
   creating a duplicate.
 - Text and images share the history limit configured in Preferences
