@@ -129,7 +129,6 @@
 -(void) bezelPreviewDidRequestClose;
 -(NSImage *) bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
 -(NSImage *) bezelPreviewImageForClipping:(PastePalClipping *)clipping;
--(NSString *) bezelImageInfoForClipping:(PastePalClipping *)clipping;
 
 // Menu related
 -(void) updateMenu;

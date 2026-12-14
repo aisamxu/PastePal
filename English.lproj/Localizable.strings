@@ -16,6 +16,8 @@
 "bezel.filter.images" = "Images";
 "bezel.filter.links" = "Links";
 "bezel.filter.favorites" = "★ Favorites";
+"bezel.subtitle.text" = "Text";
+"bezel.subtitle.link" = "Link";
 "bezel.preview.paste" = "Paste";
 "bezel.preview.favorite" = "Favorite";
 "bezel.preview.delete" = "Delete";

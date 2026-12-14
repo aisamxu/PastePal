@@ -93,6 +93,8 @@
 
 // Favorites Store related
 -(bool)favoritesStoreIsSelected;
+// 收藏条目快照，供浮窗行内星标判断使用
+-(NSArray *)favoritesClippings;
 -(void)switchToFavoritesStore;
 -(bool)restoreStashedStore;
 -(void)toggleToFromFavoritesStore;

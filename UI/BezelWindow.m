@@ -11,21 +11,24 @@
 #import "PastePalClipping.h"
 #import "PastePalClipping+Bezel.h"
 #import <AppKit/AppKit.h>
+#import <CoreServices/CoreServices.h>
 
-// 窗口收窄到 600×642：竖向构图更紧凑，普通状态高度大于宽度
+// 固定尺寸与行高：按设计稿以 10 行视口为基准
 static const CGFloat BezelHeaderHeight = 72.0;
-static const CGFloat BezelNormalWidth = 600.0;
+static const CGFloat BezelFooterHeight = 44.0;
+static const CGFloat BezelNormalWidth = 872.0;
 static const CGFloat BezelNormalHeight = 642.0;
 static const CGFloat BezelSearchHeight = 438.0;
 static const CGFloat BezelEmptyHeight = 302.0;
-static const CGFloat BezelPreviewWidth = 288.0;
-static const CGFloat BezelPreviewWindowWidth = 888.0;
+// 预览打开时列表仍保持 800 宽，右侧让出 320 预览栏
+static const CGFloat BezelPreviewWidth = 320.0;
+static const CGFloat BezelPreviewWindowWidth = 1120.0;
 static const CGFloat BezelRowHeightComfortable = 51.0;
 static const CGFloat BezelRowHeightCompact = 43.0;
 static const CGFloat BezelListInset = 10.0;
-// 图片行在图片下方额外保留元信息（尺寸 · 格式 · 大小）
-static const CGFloat BezelImageInfoHeight = 16.0;
-static const CGFloat BezelImageInfoBottomInset = 4.0;
+static const CGFloat BezelGridCardHeight = 240.0;
+static const CGFloat BezelGridGap = 12.0;
+static const CGFloat BezelGridInset = 20.0;
 
 // 文案统一通过默认值回退到英文，中文等本地化由 Localizable.strings 提供
 static NSString *BezelLocalized(NSString *key, NSString *fallback)
@@ -50,31 +53,6 @@ static CGFloat BezelRowHeight(void)
 {
     NSInteger density = [[NSUserDefaults standardUserDefaults] integerForKey:@"bezelRowDensity"];
     return density == 1 ? BezelRowHeightCompact : BezelRowHeightComfortable;
-}
-
-// 图片按宽高比占 1–3 个标准行高：横幅 1 行、接近方形 2 行、竖图 3 行
-static NSInteger BezelImageRowMultiplier(PastePalClipping *clipping)
-{
-    CGFloat width = (CGFloat)[clipping imagePixelWidth];
-    CGFloat height = (CGFloat)[clipping imagePixelHeight];
-    if (width <= 0.0 || height <= 0.0) {
-        return 2;
-    }
-    CGFloat aspect = height / width;
-    if (aspect <= 0.7) {
-        return 1;
-    }
-    if (aspect <= 1.1) {
-        return 2;
-    }
-    return 3;
-}
-
-// 图片展示高度（1–3 个标准行）+ 图片下方的元信息行
-static CGFloat BezelImageRowHeight(PastePalClipping *clipping)
-{
-    return BezelRowHeight() * BezelImageRowMultiplier(clipping)
-        + BezelImageInfoHeight + BezelImageInfoBottomInset;
 }
 
 static NSInteger BezelTruncationMode(void)
@@ -183,6 +161,62 @@ static NSString *BezelTimeString(NSInteger timestamp)
     return [formatter stringFromDate:date];
 }
 
+// 行副标题里的紧凑字节数：保留一位小数，避免 NSByteCountFormatter 的本地化长词
+static NSString *BezelByteSizeString(unsigned long long bytes)
+{
+    if (bytes >= 1024ULL * 1024ULL) {
+        return [NSString stringWithFormat:@"%.1f MB", (double)bytes / (1024.0 * 1024.0)];
+    }
+    if (bytes >= 1024ULL) {
+        return [NSString stringWithFormat:@"%.1f KB", (double)bytes / 1024.0];
+    }
+    return [NSString stringWithFormat:@"%llu B", bytes];
+}
+
+// UTI 转紧凑格式名，与菜单和预览栏保持一致
+static NSString *BezelFormatNameForUTI(NSString *uti)
+{
+    if ([uti length] == 0) {
+        return @"";
+    }
+    NSString *extension = [(NSString *)UTTypeCopyPreferredTagWithClass((CFStringRef)uti,
+                                                                        kUTTagClassFilenameExtension) autorelease];
+    if ([extension length] > 0) {
+        return [extension uppercaseString];
+    }
+    return [[[uti componentsSeparatedByString:@"."] lastObject] uppercaseString];
+}
+
+// 行副标题：来源 App · 类型 · 大小。链接不显示大小，缺项自动跳过
+static NSString *BezelSubtitleForClipping(PastePalClipping *clipping)
+{
+    NSMutableArray *parts = [NSMutableArray array];
+    NSString *appName = [clipping appLocalizedName];
+    if ([appName length] > 0) {
+        [parts addObject:appName];
+    }
+
+    if ([clipping isImage]) {
+        NSString *format = BezelFormatNameForUTI([clipping imageUTI]);
+        if ([format length] > 0) {
+            [parts addObject:format];
+        }
+        if ([clipping imageByteSize] > 0) {
+            [parts addObject:BezelByteSizeString((unsigned long long)[clipping imageByteSize])];
+        }
+    } else if ([clipping isLink]) {
+        [parts addObject:BezelLocalized(@"bezel.subtitle.link", @"Link")];
+    } else {
+        [parts addObject:BezelLocalized(@"bezel.subtitle.text", @"Text")];
+        NSString *contents = [clipping contents];
+        NSUInteger bytes = [contents lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        if (bytes > 0) {
+            [parts addObject:BezelByteSizeString((unsigned long long)bytes)];
+        }
+    }
+    return [parts componentsJoinedByString:@" · "];
+}
+
 // 来源图标缓存：历史较长时避免每一行都去问 NSWorkspace
 static NSCache *BezelIconCache(void)
 {
@@ -223,8 +257,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)previewDeleteRequested;
 - (void)previewCloseRequested;
 - (NSImage *)thumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
-- (NSString *)imageInfoForClipping:(PastePalClipping *)clipping;
 - (CGFloat)mainWidth;
+- (CGFloat)gridCardHeight;
 - (void)applyDesiredWindowSize;
 - (void)updateScrollIndicator;
 - (void)scrollSelectedIntoView;
@@ -361,13 +395,15 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     BOOL compact;
     NSInteger truncationMode;
     BOOL showSourceIcon;
+    BOOL favorite;
     NSString *query;
     NSTextField *sequenceField;
     NSImageView *sourceIconView;
     NSTextField *contentField;
+    NSTextField *subtitleField; // 副行：来源 App · 类型 · 大小
     NSImageView *thumbnailView;
-    NSTextField *infoField;
     NSTextField *timeField;
+    NSTextField *starField;
 }
 - (id)initWithOwner:(BezelWindow *)aOwner
               index:(NSInteger)anIndex
@@ -382,7 +418,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
          truncationMode:(NSInteger)mode
          showSourceIcon:(BOOL)showIcon
                   query:(NSString *)aQuery
-               clipping:(PastePalClipping *)aClipping;
+               clipping:(PastePalClipping *)aClipping
+               favorite:(BOOL)isFavorite;
 - (void)setSelected:(BOOL)value;
 - (void)setQuery:(NSString *)value;
 @end
@@ -428,6 +465,18 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [contentCell setLineBreakMode:(truncationMode == 0 ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail)];
         [self addSubview:contentField];
 
+        // 设计稿每行两行文字：主内容 + 来源/类型/大小
+        subtitleField = [[NSTextField alloc] initWithFrame:NSZeroRect];
+        [subtitleField setEditable:NO];
+        [subtitleField setSelectable:NO];
+        [subtitleField setBordered:NO];
+        [subtitleField setDrawsBackground:NO];
+        [subtitleField setFont:[NSFont systemFontOfSize:10.5]];
+        [[subtitleField cell] setWraps:NO];
+        [[subtitleField cell] setUsesSingleLineMode:YES];
+        [[subtitleField cell] setLineBreakMode:NSLineBreakByTruncatingTail];
+        [self addSubview:subtitleField];
+
         thumbnailView = [[NSImageView alloc] initWithFrame:NSZeroRect];
         [thumbnailView setImageScaling:NSImageScaleProportionallyUpOrDown];
         [thumbnailView setImageAlignment:NSImageAlignCenter];
@@ -436,18 +485,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [[thumbnailView layer] setCornerRadius:4.0];
         [[thumbnailView layer] setMasksToBounds:YES];
         [self addSubview:thumbnailView];
-
-        // 图片行下方的尺寸、格式与大小；文本行隐藏
-        infoField = [[NSTextField alloc] initWithFrame:NSZeroRect];
-        [infoField setEditable:NO];
-        [infoField setSelectable:NO];
-        [infoField setBordered:NO];
-        [infoField setDrawsBackground:NO];
-        [infoField setFont:[NSFont systemFontOfSize:10.0]];
-        [[infoField cell] setWraps:NO];
-        [[infoField cell] setUsesSingleLineMode:YES];
-        [[infoField cell] setLineBreakMode:NSLineBreakByTruncatingTail];
-        [self addSubview:infoField];
 
         timeField = [[NSTextField alloc] initWithFrame:NSZeroRect];
         [timeField setEditable:NO];
@@ -458,13 +495,28 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [timeField setFont:[NSFont systemFontOfSize:10.0]];
         [self addSubview:timeField];
 
+        // 收藏星标固定在时间下方；不是收藏条目时隐藏
+        starField = [[NSTextField alloc] initWithFrame:NSZeroRect];
+        [starField setStringValue:@"★"];
+        [starField setEditable:NO];
+        [starField setSelectable:NO];
+        [starField setBordered:NO];
+        [starField setDrawsBackground:NO];
+        [starField setAlignment:NSRightTextAlignment];
+        [starField setFont:[NSFont systemFontOfSize:10.0]];
+        [starField setTextColor:BezelRGB(1.0, 0.80, 0.25, 1.0,
+                                          0.85, 0.60, 0.0, 1.0)];
+        [starField setHidden:YES];
+        [self addSubview:starField];
+
         [self updateWithOwner:aOwner
                         index:anIndex
                       compact:isCompact
                truncationMode:mode
                showSourceIcon:showIcon
                         query:aQuery
-                     clipping:aClipping];
+                     clipping:aClipping
+                     favorite:NO];
     }
     return self;
 }
@@ -478,12 +530,14 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
          showSourceIcon:(BOOL)showIcon
                   query:(NSString *)aQuery
                clipping:(PastePalClipping *)aClipping
+               favorite:(BOOL)isFavorite
 {
     owner = aOwner;
     rowIndex = anIndex;
     compact = isCompact;
     truncationMode = mode;
     showSourceIcon = showIcon;
+    favorite = isFavorite;
 
     if (query != aQuery && ![query isEqualToString:aQuery]) {
         NSString *copied = [aQuery copy];
@@ -498,20 +552,15 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
     [sequenceField setStringValue:[NSString stringWithFormat:@"%ld", (long)(rowIndex + 1)]];
     [sourceIconView setImage:BezelIconForBundleURL([clipping appBundleURL])];
+    [subtitleField setStringValue:BezelSubtitleForClipping(clipping)];
     [timeField setStringValue:BezelTimeString([clipping timestamp])];
+    [starField setHidden:!favorite];
     if ([clipping isImage]) {
-        [infoField setStringValue:[owner imageInfoForClipping:clipping]];
-        // 缩略图按图片行高度取 2 倍像素，保证 Retina 下清晰
-        CGFloat imageHeight = BezelRowHeight() * BezelImageRowMultiplier(clipping);
-        NSInteger pixelSize = MAX(120, (NSInteger)ceil(imageHeight * 2.0));
-        NSImage *thumbnail = [owner thumbnailForClipping:clipping maxPixelSize:pixelSize];
-        [thumbnailView setImage:thumbnail];
+        [thumbnailView setImage:[owner thumbnailForClipping:clipping maxPixelSize:120]];
     } else {
-        [infoField setStringValue:@""];
         [thumbnailView setImage:nil];
     }
     [self refreshAppearance];
-    // 文本行与图片行使用不同的布局分支，切换内容后必须重新布局
     [self setNeedsLayout:YES];
 }
 
@@ -522,24 +571,23 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [sequenceField release];
     [sourceIconView release];
     [contentField release];
+    [subtitleField release];
     [thumbnailView release];
-    [infoField release];
     [timeField release];
+    [starField release];
     [super dealloc];
 }
 
 - (void)refreshAppearance
 {
-    // 描边式选中不改变背景，文字继续使用普通配色，只略提高对比度；
-    // 避免图片行较高时出现大面积蓝底和成片白字
-    NSColor *primary = selected ? BezelGray(1.0, 0.98, 0.0, 0.96)
+    NSColor *primary = selected ? BezelGray(1.0, 0.96, 0.0, 0.94)
                                 : BezelGray(1.0, 0.93, 0.15, 0.90);
-    NSColor *secondary = selected ? BezelGray(1.0, 0.78, 0.0, 0.66)
+    NSColor *secondary = selected ? BezelGray(1.0, 0.72, 0.0, 0.62)
                                   : BezelGray(1.0, 0.40, 0.25, 0.58);
 
     [sequenceField setTextColor:secondary];
+    [subtitleField setTextColor:secondary];
     [timeField setTextColor:secondary];
-    [infoField setTextColor:secondary];
 
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
     [paragraph setLineBreakMode:(truncationMode == 0 ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail)];
@@ -559,11 +607,12 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                                                                                    attributes:baseAttributes];
     // 搜索命中：普通行黄底，选中行白色半透明，保证蓝底上仍可读；
     // 浅色主题下普通行改用更饱和的黄底和深棕文字，避免在浅色行上发灰
-    // 搜索命中：选中行与普通行使用同样的黄底深字，描边式选中不再需要白字
-    NSColor *highlightBackground = BezelRGB(1.0, 199.0/255.0, 0.0, 0.22,
-                                            1.0, 190.0/255.0, 0.0, 0.30);
-    NSColor *highlightText = BezelRGB(1.0, 223.0/255.0, 138.0/255.0, 1.0,
-                                      120.0/255.0, 82.0/255.0, 0.0, 1.0);
+    NSColor *highlightBackground = selected ? BezelGray(1.0, 0.20, 1.0, 0.30)
+                                            : BezelRGB(1.0, 199.0/255.0, 0.0, 0.22,
+                                                       1.0, 190.0/255.0, 0.0, 0.30);
+    NSColor *highlightText = selected ? [NSColor whiteColor]
+                                      : BezelRGB(1.0, 223.0/255.0, 138.0/255.0, 1.0,
+                                                 120.0/255.0, 82.0/255.0, 0.0, 1.0);
     for (NSValue *value in [clipping matchRangesForQuery:query]) {
         NSRange range = [value rangeValue];
         [attributed addAttribute:NSBackgroundColorAttributeName value:highlightBackground range:range];
@@ -602,65 +651,177 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     CGFloat contentX = showSourceIcon ? 76.0 : 38.0;
     CGFloat timeWidth = 80.0;
     CGFloat timeX = bounds.size.width - 10.0 - timeWidth;
-    // 内容区一直排到时间列前，图片与文本都不会压住右侧时间
-    CGFloat contentWidth = MAX(40.0, timeX - 10.0 - contentX);
+    // 文本行没有缩略图，正文一直排到时间列前，避免右侧留出空白
+    CGFloat thumbWidth = [clipping isImage] ? 60.0 : 0.0;
+    CGFloat thumbHeight = MIN(36.0, height - 12.0);
+    CGFloat thumbX = timeX - 10.0 - thumbWidth;
+    CGFloat contentWidth = MAX(40.0, thumbX - 10.0 - contentX);
 
-    if ([clipping isImage]) {
-        // 图片展示高度按宽高比换算成 1–3 个标准行，元信息固定在图片下方；
-        // 图片过宽时按内容区宽度缩放，避免再次占满整行抢走视线
-        CGFloat imageHeight = BezelRowHeight() * BezelImageRowMultiplier(clipping);
-        CGFloat pixelWidth = MAX(1.0, (CGFloat)[clipping imagePixelWidth]);
-        CGFloat pixelHeight = MAX(1.0, (CGFloat)[clipping imagePixelHeight]);
-        CGFloat imageWidth = imageHeight * pixelWidth / pixelHeight;
-        if (imageWidth > contentWidth) {
-            imageWidth = contentWidth;
-            imageHeight = imageWidth * pixelHeight / pixelWidth;
-        }
-        [thumbnailView setFrame:NSMakeRect(contentX,
-                                           BezelImageInfoBottomInset + BezelImageInfoHeight,
-                                           imageWidth, imageHeight)];
-        [thumbnailView setHidden:NO];
-        [infoField setFrame:NSMakeRect(contentX, BezelImageInfoBottomInset, contentWidth, 14.0)];
-        [infoField setHidden:NO];
-        [contentField setHidden:YES];
-    } else {
-        [thumbnailView setHidden:YES];
-        [infoField setHidden:YES];
-        [contentField setFrame:NSMakeRect(contentX, (height - 18.0) / 2.0, contentWidth, 18.0)];
-        [contentField setHidden:NO];
-    }
+    // 两行文字整体垂直居中：主行占上半，副行占下半，间距 3
+    CGFloat mainY = height / 2.0;
+    CGFloat subtitleY = mainY - 16.0;
 
     [sequenceField setFrame:NSMakeRect(10.0, (height - 14.0) / 2.0, 18.0, 14.0)];
     [sourceIconView setFrame:NSMakeRect(38.0, (height - 28.0) / 2.0, 28.0, 28.0)];
     [sourceIconView setHidden:!showSourceIcon];
-    [timeField setFrame:NSMakeRect(timeX, (height - 14.0) / 2.0, timeWidth, 14.0)];
+    [contentField setFrame:NSMakeRect(contentX, mainY, contentWidth, 16.0)];
+    [subtitleField setFrame:NSMakeRect(contentX, subtitleY, contentWidth, 13.0)];
+    [thumbnailView setFrame:NSMakeRect(thumbX, (height - thumbHeight) / 2.0, thumbWidth, thumbHeight)];
+    [thumbnailView setHidden:![clipping isImage]];
+    [timeField setFrame:NSMakeRect(timeX, mainY + 1.0, timeWidth, 13.0)];
+    [starField setFrame:NSMakeRect(timeX, subtitleY, timeWidth, 13.0)];
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    if (!selected) {
+        return;
+    }
+    NSRect bounds = NSInsetRect([self bounds], 0.0, 0.5);
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:9.0 yRadius:9.0];
+
+    [NSGraphicsContext saveGraphicsState];
+    [path addClip];
+    // 整行蓝色渐变恢复设计稿的选中形态，但饱和度压低一档，避免大面积高饱和蓝刺眼
+    NSGradient *gradient = [[NSGradient alloc] initWithColorsAndLocations:
+                            [NSColor colorWithCalibratedRed:62.0/255.0 green:128.0/255.0 blue:206.0/255.0 alpha:1.0], (CGFloat)0.0,
+                            [NSColor colorWithCalibratedRed:44.0/255.0 green:104.0/255.0 blue:180.0/255.0 alpha:1.0], (CGFloat)0.46,
+                            [NSColor colorWithCalibratedRed:32.0/255.0 green:90.0/255.0 blue:160.0/255.0 alpha:1.0], (CGFloat)1.0,
+                            nil];
+    [gradient drawInRect:bounds angle:-90.0];
+    [gradient release];
+    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.18] set];
+    NSRectFillUsingOperation(NSMakeRect(1.0, NSMaxY(bounds) - 1.0, bounds.size.width - 2.0, 1.0),
+                             NSCompositeSourceOver);
+    [NSGraphicsContext restoreGraphicsState];
+
+    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.16] set];
+    [path setLineWidth:1.0];
+    [path stroke];
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event
+{
+    return YES;
+}
+
+- (void)mouseDown:(NSEvent *)event
+{
+    [owner rowClickedAtIndex:rowIndex clickCount:[event clickCount]];
+}
+
+@end
+
+#pragma mark - 图片网格卡片
+
+@interface BezelGridItemView : NSView {
+    BezelWindow *owner;
+    PastePalClipping *clipping;
+    NSInteger itemIndex;
+    BOOL selected;
+    NSImageView *imageView;
+    NSTextField *timeField;
+}
+- (id)initWithOwner:(BezelWindow *)aOwner index:(NSInteger)anIndex clipping:(PastePalClipping *)aClipping;
+- (void)updateWithOwner:(BezelWindow *)aOwner
+                  index:(NSInteger)anIndex
+               clipping:(PastePalClipping *)aClipping;
+- (void)setSelected:(BOOL)value;
+@end
+
+@implementation BezelGridItemView
+
+- (id)initWithOwner:(BezelWindow *)aOwner index:(NSInteger)anIndex clipping:(PastePalClipping *)aClipping
+{
+    self = [super initWithFrame:NSZeroRect];
+    if (self) {
+        selected = NO;
+
+        imageView = [[NSImageView alloc] initWithFrame:NSZeroRect];
+        [imageView setImageScaling:NSImageScaleProportionallyUpOrDown];
+        [imageView setImageAlignment:NSImageAlignCenter];
+        [imageView setEditable:NO];
+        [self addSubview:imageView];
+
+        timeField = [[NSTextField alloc] initWithFrame:NSZeroRect];
+        [timeField setEditable:NO];
+        [timeField setSelectable:NO];
+        [timeField setBordered:NO];
+        [timeField setDrawsBackground:NO];
+        [timeField setAlignment:NSRightTextAlignment];
+        [timeField setFont:[NSFont systemFontOfSize:9.5]];
+        [timeField setTextColor:BezelGray(1.0, 0.62, 0.0, 0.55)];
+        [self addSubview:timeField];
+
+        [self updateWithOwner:aOwner index:anIndex clipping:aClipping];
+    }
+    return self;
+}
+
+// 网格卡片与行视图一样池化复用，避免切筛选/搜索时反复创建卡片
+- (void)updateWithOwner:(BezelWindow *)aOwner
+                  index:(NSInteger)anIndex
+               clipping:(PastePalClipping *)aClipping
+{
+    owner = aOwner;
+    itemIndex = anIndex;
+    if (clipping != aClipping) {
+        [aClipping retain];
+        [clipping release];
+        clipping = aClipping;
+    }
+    // 复用池新建的卡片还没有 clipping，先留空图
+    [imageView setImage:(clipping != nil ? [owner thumbnailForClipping:clipping maxPixelSize:600] : nil)];
+    [timeField setStringValue:BezelTimeString([clipping timestamp])];
+    [self setNeedsLayout:YES];
+}
+
+- (void)dealloc
+{
+    [clipping release];
+    [imageView release];
+    [timeField release];
+    [super dealloc];
+}
+
+- (void)setSelected:(BOOL)value
+{
+    if (selected == value) {
+        return;
+    }
+    selected = value;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)layout
+{
+    [super layout];
+    NSRect bounds = [self bounds];
+    [imageView setFrame:NSInsetRect(bounds, 10.0, 10.0)];
+    [timeField setFrame:NSMakeRect(bounds.size.width - 86.0, bounds.size.height - 22.0, 76.0, 14.0)];
 }
 
 - (void)drawRect:(NSRect)dirtyRect
 {
     NSRect bounds = NSInsetRect([self bounds], 1.0, 1.0);
-    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:9.0 yRadius:9.0];
-
-    // 所有行保留很淡的底色；选中行改用中性灰描边加外发光，
-    // 不再整行铺色，图片行较高时也不会形成刺眼的大色块
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:12.0 yRadius:12.0];
     [BezelGray(1.0, 0.045, 0.0, 0.04) set];
     [path fill];
 
     if (selected) {
-        // 中性灰描边配一层更淡的外发光，接近系统列表选中，深色下也不抢眼
-        NSBezierPath *glow = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, -1.5, -1.5)
-                                                             xRadius:11.5
-                                                             yRadius:11.5];
-        [BezelGray(1.0, 0.14, 0.0, 0.10) set];
-        [glow setLineWidth:3.0];
-        [glow stroke];
-
-        [BezelGray(1.0, 0.32, 0.0, 0.32) set];
+        // 与选中行保持同一档低饱和蓝
+        [[NSColor colorWithCalibratedRed:62.0/255.0 green:128.0/255.0 blue:206.0/255.0 alpha:1.0] set];
         [path setLineWidth:2.0];
         [path stroke];
+        // 蓝色外发光用一次半透明宽描边模拟，避免额外阴影开销
+        NSBezierPath *glow = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, -2.0, -2.0)
+                                                             xRadius:14.0
+                                                             yRadius:14.0];
+        [[NSColor colorWithCalibratedRed:62.0/255.0 green:128.0/255.0 blue:206.0/255.0 alpha:0.16] set];
+        [glow setLineWidth:4.0];
+        [glow stroke];
     } else {
-        // 普通行只保留很淡的轮廓，避免浅色主题下形成一串明显的卡片边框
-        [BezelGray(1.0, 0.05, 0.0, 0.05) set];
+        [BezelGray(1.0, 0.07, 0.0, 0.10) set];
         [path setLineWidth:1.0];
         [path stroke];
     }
@@ -673,7 +834,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)mouseDown:(NSEvent *)event
 {
-    [owner rowClickedAtIndex:rowIndex clickCount:[event clickCount]];
+    [owner rowClickedAtIndex:itemIndex clickCount:[event clickCount]];
 }
 
 @end
@@ -1097,6 +1258,19 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [emptyView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
         [rootView addSubview:emptyView];
 
+        footerView = [[NSView alloc] initWithFrame:NSZeroRect];
+        [footerView setAutoresizingMask:NSViewWidthSizable];
+        footerLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
+        [footerLabel setEditable:NO];
+        [footerLabel setSelectable:NO];
+        [footerLabel setBordered:NO];
+        [footerLabel setDrawsBackground:NO];
+        [footerLabel setAlignment:NSCenterTextAlignment];
+        [footerLabel setFont:[NSFont systemFontOfSize:10.0]];
+        [footerLabel setTextColor:BezelGray(1.0, 0.32, 0.0, 0.45)];
+        [footerView addSubview:footerLabel];
+        [rootView addSubview:footerView];
+
         scrollIndicator = [[BezelScrollIndicatorView alloc] initWithFrame:NSZeroRect];
         [rootView addSubview:scrollIndicator];
 
@@ -1106,11 +1280,14 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
         rowViews = [[NSMutableArray alloc] init];
         rowPool = [[NSMutableArray alloc] init];
+        gridPool = [[NSMutableArray alloc] init];
         clippings = [[NSArray alloc] init];
+        favoriteClippings = [[NSArray alloc] init];
         query = [@"" copy];
         filter = PastePalBezelFilterAll;
         selectedIndex = NSNotFound;
         totalCount = 0;
+        showingGrid = NO;
         previewVisible = NO;
         suppressSearchNotifications = NO;
 
@@ -1132,12 +1309,16 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [filterControl release];
     [scrollView release];
     [documentView release];
+    [footerView release];
+    [footerLabel release];
     [emptyView release];
     [previewView release];
     [scrollIndicator release];
     [clippings release];
+    [favoriteClippings release];
     [rowViews release];
     [rowPool release];
+    [gridPool release];
     [query release];
     [super dealloc];
 }
@@ -1150,18 +1331,14 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (NSImage *)thumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize
 {
+    // 复用池新建的空行还没有 clipping
+    if (clipping == nil) {
+        return nil;
+    }
     if (bezelDelegate != nil && [bezelDelegate respondsToSelector:@selector(bezelThumbnailForClipping:maxPixelSize:)]) {
         return [bezelDelegate bezelThumbnailForClipping:clipping maxPixelSize:maxPixelSize];
     }
     return nil;
-}
-
-- (NSString *)imageInfoForClipping:(PastePalClipping *)clipping
-{
-    if (bezelDelegate != nil && [bezelDelegate respondsToSelector:@selector(bezelImageInfoForClipping:)]) {
-        return [bezelDelegate bezelImageInfoForClipping:clipping];
-    }
-    return @"";
 }
 
 #pragma mark - 对外状态
@@ -1185,6 +1362,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [clippings release];
     clippings = [[NSArray alloc] init];
 
+    showingGrid = NO;
     [self applyDesiredWindowSize];
     [self rebuildContent];
     [self layoutContent];
@@ -1193,7 +1371,19 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [self updateScrollIndicator];
 }
 
+// 收藏星标：PastePalClipping 的 isEqual 按类型比较（文本比内容、图片比哈希）
+- (BOOL)isFavoriteClipping:(PastePalClipping *)aClipping
+{
+    for (PastePalClipping *item in favoriteClippings) {
+        if ([item isEqual:aClipping]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 - (void)updateWithClippings:(NSArray *)newClippings
+                  favorites:(NSArray *)newFavorites
               selectedIndex:(NSInteger)newSelectedIndex
                       query:(NSString *)newQuery
                      filter:(PastePalBezelFilter)newFilter
@@ -1202,13 +1392,18 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSString *normalizedQuery = newQuery ? newQuery : @"";
     BOOL queryChanged = ![query isEqualToString:normalizedQuery];
     BOOL filterChanged = (filter != newFilter);
-    BOOL resetScroll = queryChanged || filterChanged || !didLayoutOnce;
+    BOOL gridChanged = (showingGrid != (newFilter == PastePalBezelFilterImages && [normalizedQuery length] == 0));
+    BOOL resetScroll = queryChanged || filterChanged || gridChanged || !didLayoutOnce;
 
     [newClippings retain];
     [clippings release];
     clippings = newClippings;
+    [newFavorites retain];
+    [favoriteClippings release];
+    favoriteClippings = newFavorites;
     totalCount = newTotalCount;
     filter = newFilter;
+    showingGrid = (newFilter == PastePalBezelFilterImages && [normalizedQuery length] == 0);
 
     [query release];
     query = [normalizedQuery copy];
@@ -1308,20 +1503,27 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (NSInteger)firstVisibleIndex
 {
-    NSInteger count = (NSInteger)[clippings count];
-    if (count == 0) {
+    if ([clippings count] == 0) {
         return 0;
     }
-    // 图片行动态高度，不能再按固定行高做除法；逐行比较底边与视口顶部
     CGFloat offset = NSMinY([[scrollView contentView] bounds]);
-    NSInteger rowCount = MIN(count, (NSInteger)[rowViews count]);
-    for (NSInteger i = 0; i < rowCount; i++) {
-        NSRect frame = [[rowViews objectAtIndex:i] frame];
-        if (NSMaxY(frame) > offset + 0.5) {
-            return i;
-        }
+    NSInteger first = 0;
+    if (showingGrid) {
+        CGFloat cardHeight = [self gridCardHeight];
+        CGFloat stride = cardHeight + BezelGridGap;
+        NSInteger row = (NSInteger)floor(MAX(0.0, offset - 12.0) / stride);
+        first = row * 2;
+    } else {
+        CGFloat rowHeight = BezelRowHeight();
+        first = (NSInteger)floor(MAX(0.0, offset - 8.0) / rowHeight);
     }
-    return count - 1;
+    if (first < 0) {
+        first = 0;
+    }
+    if (first >= (NSInteger)[clippings count]) {
+        first = (NSInteger)[clippings count] - 1;
+    }
+    return first;
 }
 
 - (void)scrollToFirstVisibleIndex:(NSInteger)index
@@ -1337,9 +1539,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
 
     CGFloat offset = 0.0;
-    if (index < (NSInteger)[rowViews count]) {
-        // 让目标行顶部与视口顶部保留一点列表内边距
-        offset = [[rowViews objectAtIndex:index] frame].origin.y - 8.0;
+    if (showingGrid) {
+        NSInteger row = index / 2;
+        offset = 12.0 + row * ([self gridCardHeight] + BezelGridGap);
+    } else {
+        offset = 8.0 + index * BezelRowHeight();
     }
     NSClipView *clipView = [scrollView contentView];
     CGFloat maxOffset = MAX(0.0, NSHeight([documentView frame]) - NSHeight([clipView bounds]));
@@ -1351,15 +1555,30 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (NSInteger)pageStep
 {
-    // 翻页按标准文本行高估算一屏条目数；图片行更高，实际可见条目会略少
+    if (showingGrid) {
+        CGFloat cardHeight = [self gridCardHeight];
+        NSInteger rows = (NSInteger)floor(MAX(0.0, [self listViewportHeight] - 24.0) / (cardHeight + BezelGridGap));
+        rows = MAX(1, rows);
+        return rows * 2;
+    }
     CGFloat rowHeight = BezelRowHeight();
     NSInteger rows = (NSInteger)floor(MAX(0.0, [self listViewportHeight] - 16.0) / rowHeight);
     return MAX(1, rows);
 }
 
+- (BOOL)isShowingImageGrid
+{
+    return showingGrid;
+}
+
 - (BOOL)isPreviewVisible
 {
     return previewVisible;
+}
+
+- (CGFloat)gridCardHeight
+{
+    return BezelGridCardHeight;
 }
 
 - (CGFloat)mainWidth
@@ -1467,8 +1686,9 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)refreshStaticThemeColors
 {
-    // 品牌与预览栏的文字颜色在创建时写入，切换主题后需要重新应用
+    // 品牌、底栏与预览栏的文字颜色在创建时写入，切换主题后需要重新应用
     [brandLabel setTextColor:BezelGray(1.0, 0.90, 0.0, 0.80)];
+    [footerLabel setTextColor:BezelGray(1.0, 0.32, 0.0, 0.45)];
     [previewView refreshAppearance];
     [emptyView setNeedsDisplay:YES];
 }
@@ -1531,16 +1751,18 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [filterControl setWidth:segmentWidths[i] forSegment:i];
     }
 
-    // 底栏计数行已移除，列表直接铺到窗口底部
-    CGFloat contentHeight = height - BezelHeaderHeight;
-    [scrollView setFrame:NSMakeRect(0.0, 0.0, mainWidth, contentHeight)];
-    [emptyView setFrame:NSMakeRect(0.0, 0.0, mainWidth, contentHeight)];
+    [footerView setFrame:NSMakeRect(0.0, 0.0, mainWidth, BezelFooterHeight)];
+    [footerLabel setFrame:NSMakeRect(0.0, 15.0, mainWidth, 14.0)];
+
+    CGFloat contentHeight = height - BezelHeaderHeight - BezelFooterHeight;
+    [scrollView setFrame:NSMakeRect(0.0, BezelFooterHeight, mainWidth, contentHeight)];
+    [emptyView setFrame:NSMakeRect(0.0, BezelFooterHeight, mainWidth, contentHeight)];
 
     [previewView setFrame:NSMakeRect(mainWidth, 0.0, BezelPreviewWidth, height)];
     [previewView setHidden:!previewVisible];
 
     CGFloat trackHeight = MAX(0.0, contentHeight - 12.0);
-    [scrollIndicator setFrame:NSMakeRect(mainWidth - 6.0, 6.0, 3.0, trackHeight)];
+    [scrollIndicator setFrame:NSMakeRect(mainWidth - 6.0, BezelFooterHeight + 6.0, 3.0, trackHeight)];
     [self updateScrollIndicator];
 }
 
@@ -1551,41 +1773,66 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSInteger count = (NSInteger)[clippings count];
     [emptyView updateWithTotalCount:totalCount filter:filter query:query resultCount:count];
 
+    // 列表与网格使用不同视图类型：切换时先把类型不匹配的视图移入各自池
+    BOOL wantsGrid = showingGrid;
+    NSInteger i = 0;
+    while (i < (NSInteger)[rowViews count]) {
+        NSView *view = [[rowViews objectAtIndex:i] retain];
+        BOOL isGrid = [view isKindOfClass:[BezelGridItemView class]];
+        if (isGrid == wantsGrid) {
+            i++;
+            [view release];
+            continue;
+        }
+        [rowViews removeObjectAtIndex:i];
+        [view setHidden:YES];
+        [view setFrame:NSZeroRect];
+        [(isGrid ? gridPool : rowPool) addObject:view];
+        [view release];
+    }
+
     // 行视图复用：池中的行仍挂在 documentView 上并隐藏，避免反复 add/remove 后
     // AppKit 的布局与跟踪辅助对象继续持有已移除的视图，导致内存随重建次数上涨
     while ((NSInteger)[rowViews count] < count) {
-        BezelRowView *row = [rowPool lastObject];
-        if (row != nil) {
-            [row retain];
-            [rowPool removeLastObject];
-            [row setHidden:NO];
-            [row release];
+        NSView *view = wantsGrid ? [gridPool lastObject] : [rowPool lastObject];
+        if (view != nil) {
+            [view retain];
+            [(wantsGrid ? gridPool : rowPool) removeLastObject];
+            [view setHidden:NO];
+            [view release];
+        } else if (wantsGrid) {
+            view = [[BezelGridItemView alloc] initWithOwner:self
+                                                      index:(NSInteger)[rowViews count]
+                                                   clipping:nil];
         } else {
-            row = [[BezelRowView alloc] initWithOwner:self
-                                                index:(NSInteger)[rowViews count]
-                                              compact:NO
-                                       truncationMode:0
-                                       showSourceIcon:YES
-                                                query:@""
-                                             clipping:nil];
+            view = [[BezelRowView alloc] initWithOwner:self
+                                                 index:(NSInteger)[rowViews count]
+                                               compact:NO
+                                        truncationMode:0
+                                        showSourceIcon:YES
+                                                 query:@""
+                                              clipping:nil];
         }
-        [documentView addSubview:row];
-        [rowViews addObject:row];
-        [row release];
+        [documentView addSubview:view];
+        [rowViews addObject:view];
+        [view release];
     }
     while ((NSInteger)[rowViews count] > count) {
-        BezelRowView *row = [[rowViews lastObject] retain];
-        [row setHidden:YES];
-        [row setFrame:NSZeroRect];
+        NSView *view = [[rowViews lastObject] retain];
+        BOOL isGrid = [view isKindOfClass:[BezelGridItemView class]];
+        [view setHidden:YES];
+        [view setFrame:NSZeroRect];
         [rowViews removeLastObject];
-        [rowPool addObject:row];
-        [row release];
+        [(isGrid ? gridPool : rowPool) addObject:view];
+        [view release];
     }
 
     if (count == 0) {
         [scrollView setHidden:YES];
         [emptyView setHidden:NO];
         [scrollIndicator setHidden:YES];
+        NSString *countText = BezelLocalized(@"bezel.footer.count.zero", @"0 items");
+        [footerLabel setStringValue:countText];
         [documentView setFrame:NSMakeRect(0.0, 0.0, [self mainWidth], 0.0)];
         return;
     }
@@ -1594,28 +1841,45 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [emptyView setHidden:YES];
 
     CGFloat mainWidth = [self mainWidth];
-    // 文本行固定高度；图片行按宽高比占 1–3 个标准行高，可见条目数随内容动态变化
-    CGFloat baseRowHeight = BezelRowHeight();
-    BOOL compact = (baseRowHeight == BezelRowHeightCompact);
-    NSInteger truncationMode = BezelTruncationMode();
-    BOOL showIcon = BezelShowSourceIcon();
-    CGFloat y = 8.0;
-    for (NSInteger i = 0; i < count; i++) {
-        PastePalClipping *clipping = [clippings objectAtIndex:i];
-        CGFloat rowHeight = [clipping isImage] ? BezelImageRowHeight(clipping) : baseRowHeight;
-        BezelRowView *row = [rowViews objectAtIndex:i];
-        [row updateWithOwner:self
-                       index:i
-                     compact:compact
-              truncationMode:truncationMode
-              showSourceIcon:showIcon
-                       query:query
-                    clipping:clipping];
-        [row setFrame:NSMakeRect(BezelListInset, y, MAX(100.0, mainWidth - BezelListInset * 2.0), rowHeight)];
-        [row setSelected:(i == selectedIndex)];
-        y += rowHeight;
+    CGFloat documentHeight = 0.0;
+    if (wantsGrid) {
+        CGFloat cardWidth = MAX(120.0, (mainWidth - BezelGridInset * 2.0 - BezelGridGap) / 2.0);
+        CGFloat cardHeight = [self gridCardHeight];
+        for (i = 0; i < count; i++) {
+            NSInteger gridRow = i / 2;
+            NSInteger column = i % 2;
+            CGFloat x = BezelGridInset + column * (cardWidth + BezelGridGap);
+            CGFloat y = 12.0 + gridRow * (cardHeight + BezelGridGap);
+            BezelGridItemView *item = (BezelGridItemView *)[rowViews objectAtIndex:i];
+            [item updateWithOwner:self index:i clipping:[clippings objectAtIndex:i]];
+            [item setFrame:NSMakeRect(x, y, cardWidth, cardHeight)];
+            [item setSelected:(i == selectedIndex)];
+        }
+        NSInteger gridRows = (count + 1) / 2;
+        documentHeight = 12.0 + gridRows * cardHeight + MAX(0, gridRows - 1) * BezelGridGap + 12.0;
+    } else {
+        CGFloat rowHeight = BezelRowHeight();
+        BOOL compact = (rowHeight == BezelRowHeightCompact);
+        NSInteger truncationMode = BezelTruncationMode();
+        BOOL showIcon = BezelShowSourceIcon();
+        CGFloat y = 8.0;
+        for (i = 0; i < count; i++) {
+            PastePalClipping *clipping = [clippings objectAtIndex:i];
+            BezelRowView *row = (BezelRowView *)[rowViews objectAtIndex:i];
+            [row updateWithOwner:self
+                           index:i
+                         compact:compact
+                  truncationMode:truncationMode
+                  showSourceIcon:showIcon
+                           query:query
+                        clipping:clipping
+                        favorite:[self isFavoriteClipping:clipping]];
+            [row setFrame:NSMakeRect(BezelListInset, y, MAX(100.0, mainWidth - BezelListInset * 2.0), rowHeight)];
+            [row setSelected:(i == selectedIndex)];
+            y += rowHeight;
+        }
+        documentHeight = y + 8.0;
     }
-    CGFloat documentHeight = y + 8.0;
 
     CGFloat viewportHeight = [self listViewportHeight];
     if (documentHeight < viewportHeight) {
@@ -1623,6 +1887,14 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
     [documentView setFrame:NSMakeRect(0.0, 0.0, mainWidth, documentHeight)];
 
+    NSInteger shown = count;
+    NSString *countText;
+    if (shown == 1) {
+        countText = BezelLocalized(@"bezel.footer.count.one", @"1 item");
+    } else {
+        countText = [NSString stringWithFormat:BezelLocalized(@"bezel.footer.count", @"%ld items"), (long)shown];
+    }
+    [footerLabel setStringValue:countText];
     [scrollIndicator setHidden:NO];
 }
 
@@ -1642,13 +1914,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
     [scrollIndicator setHidden:NO];
 
-    CGFloat contentHeight = MAX(0.0, NSHeight([rootView bounds]) - BezelHeaderHeight);
+    CGFloat contentHeight = MAX(0.0, NSHeight([rootView bounds]) - BezelHeaderHeight - BezelFooterHeight);
     CGFloat trackHeight = MAX(0.0, contentHeight - 12.0);
     CGFloat thumbHeight = MAX(24.0, trackHeight * viewport / documentHeight);
     thumbHeight = MIN(thumbHeight, trackHeight);
     CGFloat progress = (documentHeight > viewport) ? offset / (documentHeight - viewport) : 0.0;
     progress = MAX(0.0, MIN(1.0, progress));
-    CGFloat y = 6.0 + (trackHeight - thumbHeight) * (1.0 - progress);
+    CGFloat y = BezelFooterHeight + 6.0 + (trackHeight - thumbHeight) * (1.0 - progress);
     [scrollIndicator setFrame:NSMakeRect([self mainWidth] - 6.0, y, 3.0, thumbHeight)];
 }
 
@@ -1851,7 +2123,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
 }
 
-// 不重写 flagsChanged:：sendEvent: 已经处理过修饰键释放，
-// NSWindow 会把同一个事件再沿响应链分发到这里，重复回调会导致粘贴两次。
+- (void)flagsChanged:(NSEvent *)theEvent
+{
+    NSUInteger modifiers = [theEvent modifierFlags] &
+        (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask | NSShiftKeyMask);
+    if (modifiers == 0 && bezelDelegate != nil && [bezelDelegate respondsToSelector:@selector(metaKeysReleased)]) {
+        [bezelDelegate metaKeysReleased];
+    }
+}
 
 @end
