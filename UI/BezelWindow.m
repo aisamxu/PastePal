@@ -2490,7 +2490,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
             [view retain];
             [(wantsGrid ? gridPool : rowPool) removeLastObject];
             [view setHidden:NO];
-            [view release];
+            // 复用池中的视图已在 documentView 上，addSubview: 不会再增加引用；
+            // 保留这次 retain，由循环末尾的 release 配对，不能在这里提前释放
         } else if (wantsGrid) {
             view = [[BezelGridItemView alloc] initWithOwner:self
                                                       index:(NSInteger)[rowViews count]
