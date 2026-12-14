@@ -1135,6 +1135,11 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 
 - (void)pasteFromStack
 {
+	// 修饰键释放可能产生重复的 flagsChanged 事件；同一次浮窗会话只粘贴一次
+	if ( bezelPasteScheduled ) {
+		return;
+	}
+	bezelPasteScheduled = YES;
 	PastePalClipping *clipping = [pastePalOperator getClippingFromStackPosition];
 	if ( nil != clipping ) {
 		[self addClippingToPasteboard:clipping];
@@ -1940,6 +1945,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 - (void)showBezel
 {
     // 上一次停留在收藏筛选时先回到历史；浮窗每次打开都从干净状态开始
+    bezelPasteScheduled = NO;
     [pastePalOperator restoreStashedStore];
 
     [bezelModel release];
@@ -1977,6 +1983,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 {
     // 先落标志，避免 orderOut 触发的 windowDidResignKey: 递归调用 hideApp
     isBezelDisplayed = NO;
+    bezelPasteScheduled = NO;
 	[bezel orderOut:nil];
 	[bezel resetForDisplay];
     [bezelFocusState reset];

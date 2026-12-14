@@ -1873,13 +1873,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
 }
 
-- (void)flagsChanged:(NSEvent *)theEvent
-{
-    NSUInteger modifiers = [theEvent modifierFlags] &
-        (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask | NSShiftKeyMask);
-    if (modifiers == 0 && bezelDelegate != nil && [bezelDelegate respondsToSelector:@selector(metaKeysReleased)]) {
-        [bezelDelegate metaKeysReleased];
-    }
-}
+// 不重写 flagsChanged:：sendEvent: 已经处理过修饰键释放，
+// NSWindow 会把同一个事件再沿响应链分发到这里，重复回调会导致粘贴两次。
 
 @end
