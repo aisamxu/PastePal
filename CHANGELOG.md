@@ -32,6 +32,11 @@ All notable changes to PastePal are documented here. The project follows
 - The transparency slider now reaches a fully transparent bezel: below the
   default, the vibrancy layer fades together with the gradient, so the content
   behind the panel shows through. The default appearance is unchanged.
+- The header filter now uses a restrained translucent pill that blends with
+  the panel, with only the selected segment slightly lighter, so it no longer
+  competes with the selected row. The list uses the system floating overlay
+  scroller: it appears only while scrolling and leaves an explicit "Always
+  show scroll bars" preference unchanged.
 
 ## 1.3.1 - 2026-12-14
 

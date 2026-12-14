@@ -213,8 +213,17 @@ secondary line with the source app, kind (Text/Link), and byte size. Image
 rows show the image description on the primary line, format and size on the
 secondary line, and a 60 × 36 thumbnail before the timestamp. A favorite star
 appears under the timestamp. Multi-line text ends the first line with an
-ellipsis so it is clear that more content follows. The system scroller is
-hidden and a 3-point custom indicator is drawn at the right edge.
+ellipsis so it is clear that more content follows.
+
+The five-segment filter is a custom-drawn `NSSegmentedControl`: the pill
+background stays close to the panel tone, and only the selected segment is
+lifted with a slightly brighter chip, so it never outshines the accent-filled
+selected row. The list uses the system overlay scroller
+(`NSScrollerStyleOverlay`) with autohiding, so no bar is visible at rest and a
+floating knob appears while scrolling. A scroll-view subclass keeps that style
+when AppKit would downgrade to legacy for a mouse-only setup; an explicit
+"Always show scroll bars" preference is left untouched, and the knob is light
+in dark mode.
 
 The selected row is drawn by its backing layer: the system accent color fills
 the row at 20% alpha (12% in light mode) with a 1-point inset outline at 55%
