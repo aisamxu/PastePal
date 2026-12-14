@@ -12,10 +12,11 @@
 #import "PastePalClipping+Bezel.h"
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
+#import <QuartzCore/QuartzCore.h>
+#import <math.h>
 
-// 固定尺寸与行高：按设计稿以 10 行视口为基准
+// 固定尺寸与行高：按设计稿以 10 行视口为基准；底栏已移除，列表填满剩余空间
 static const CGFloat BezelHeaderHeight = 72.0;
-static const CGFloat BezelFooterHeight = 44.0;
 static const CGFloat BezelNormalWidth = 872.0;
 static const CGFloat BezelNormalHeight = 642.0;
 static const CGFloat BezelSearchHeight = 438.0;
@@ -129,6 +130,27 @@ static NSColor *BezelRGB(CGFloat darkRed, CGFloat darkGreen, CGFloat darkBlue, C
         return [NSColor colorWithCalibratedRed:darkRed green:darkGreen blue:darkBlue alpha:darkAlpha];
     }
     return [NSColor colorWithCalibratedRed:lightRed green:lightGreen blue:lightBlue alpha:lightAlpha];
+}
+
+// 选中强调色跟随系统强调色；10.13 没有 controlAccentColor，退回两种模式各自的系统蓝
+static NSColor *BezelSelectionAccentColor(void)
+{
+    if (@available(macOS 10.14, *)) {
+        NSColor *accent = [[NSColor controlAccentColor] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+        if (accent != nil) {
+            return accent;
+        }
+    }
+    if (BezelUsesDarkAppearance()) {
+        return [NSColor colorWithCalibratedRed:10.0/255.0 green:132.0/255.0 blue:255.0/255.0 alpha:1.0];
+    }
+    return [NSColor colorWithCalibratedRed:0.0 green:122.0/255.0 blue:255.0/255.0 alpha:1.0];
+}
+
+// 系统开启「减弱动态效果」时，选中与悬停的淡入淡出直接取消
+static BOOL BezelReduceMotion(void)
+{
+    return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion];
 }
 
 // 相对时间：刚刚 / N 分钟前 / N 小时前 / N 天前，超过一周用短日期
@@ -349,8 +371,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSRect bounds = [self bounds];
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:20 yRadius:20];
 
-    // 视觉模糊层已经偏暗，这里按偏好把渐变叠上去；下限保证文字对比度
-    CGFloat effective = 0.42 + 0.55 * MAX(0.0, MIN(1.0, backgroundAlpha));
+    // 滑块 0 时 overlay 完全让开，只留 vibrancy 模糊，让下方内容真正透出。
+    // 0.4 次幂让低端下降更快，同时默认值 0.25 的观感与旧映射基本一致。
+    CGFloat clamped = MAX(0.0, MIN(1.0, backgroundAlpha));
+    CGFloat effective = 0.97 * pow(clamped, 0.4);
     // 深色用暗灰渐变，浅色用暖白渐变；透明度的映射两者一致
     NSGradient *gradient = [[NSGradient alloc] initWithColorsAndLocations:
                             BezelRGB(62.0/255.0, 62.0/255.0, 68.0/255.0, 0.94 * effective,
@@ -363,7 +387,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [gradient drawInBezierPath:path angle:-90.0];
     [gradient release];
 
-    [BezelGray(1.0, 0.12, 0.0, 0.10) set];
+    // 完全透明时只留一圈极淡的边界，仍能辨认浮窗范围
+    [BezelGray(1.0, 0.12, 0.0, 0.04 + 0.08 * effective) set];
     [path setLineWidth:1.0];
     [path stroke];
 }
@@ -392,6 +417,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     PastePalClipping *clipping;
     NSInteger rowIndex;
     BOOL selected;
+    BOOL hovered;
     BOOL compact;
     NSInteger truncationMode;
     BOOL showSourceIcon;
@@ -404,6 +430,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSImageView *thumbnailView;
     NSTextField *timeField;
     NSTextField *starField;
+    NSTrackingArea *trackingArea;
 }
 - (id)initWithOwner:(BezelWindow *)aOwner
               index:(NSInteger)anIndex
@@ -420,8 +447,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                   query:(NSString *)aQuery
                clipping:(PastePalClipping *)aClipping
                favorite:(BOOL)isFavorite;
-- (void)setSelected:(BOOL)value;
+- (void)setSelected:(BOOL)value animated:(BOOL)animated;
 - (void)setQuery:(NSString *)value;
+- (void)setHovered:(BOOL)value;
+- (void)applyHighlightAppearanceAnimated:(BOOL)animated;
 @end
 
 @implementation BezelRowView
@@ -437,6 +466,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         selected = NO;
+        hovered = NO;
+
+        // 选中/悬停底色由 backing layer 绘制：1pt 描边始终画在行内侧，
+        // 切换状态只改颜色，行内容不会因为边框出现而位移 1px
+        [self setWantsLayer:YES];
+        [[self layer] setBorderWidth:1.0];
+        [[self layer] setCornerRadius:8.0];
 
         sequenceField = [[NSTextField alloc] initWithFrame:NSZeroRect];
         [sequenceField setEditable:NO];
@@ -575,15 +611,15 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [thumbnailView release];
     [timeField release];
     [starField release];
+    [trackingArea release];
     [super dealloc];
 }
 
 - (void)refreshAppearance
 {
-    NSColor *primary = selected ? BezelGray(1.0, 0.96, 0.0, 0.94)
-                                : BezelGray(1.0, 0.93, 0.15, 0.90);
-    NSColor *secondary = selected ? BezelGray(1.0, 0.72, 0.0, 0.62)
-                                  : BezelGray(1.0, 0.40, 0.25, 0.58);
+    // 选中态不再反白或染蓝：主/次文字、来源图标在所有状态下保持同一套颜色
+    NSColor *primary = BezelGray(1.0, 0.93, 0.0, 0.88);
+    NSColor *secondary = BezelGray(1.0, 0.57, 0.0, 0.50);
 
     [sequenceField setTextColor:secondary];
     [subtitleField setTextColor:secondary];
@@ -605,14 +641,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
     NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:display
                                                                                    attributes:baseAttributes];
-    // 搜索命中：普通行黄底，选中行白色半透明，保证蓝底上仍可读；
-    // 浅色主题下普通行改用更饱和的黄底和深棕文字，避免在浅色行上发灰
-    NSColor *highlightBackground = selected ? BezelGray(1.0, 0.20, 1.0, 0.30)
-                                            : BezelRGB(1.0, 199.0/255.0, 0.0, 0.22,
-                                                       1.0, 190.0/255.0, 0.0, 0.30);
-    NSColor *highlightText = selected ? [NSColor whiteColor]
-                                      : BezelRGB(1.0, 223.0/255.0, 138.0/255.0, 1.0,
-                                                 120.0/255.0, 82.0/255.0, 0.0, 1.0);
+    // 搜索命中统一用黄底，选中行背景只是一层低透明度强调色，不再需要反白
+    NSColor *highlightBackground = BezelRGB(1.0, 199.0/255.0, 0.0, 0.22,
+                                            1.0, 190.0/255.0, 0.0, 0.30);
+    NSColor *highlightText = BezelRGB(1.0, 223.0/255.0, 138.0/255.0, 1.0,
+                                      120.0/255.0, 82.0/255.0, 0.0, 1.0);
     for (NSValue *value in [clipping matchRangesForQuery:query]) {
         NSRange range = [value rangeValue];
         [attributed addAttribute:NSBackgroundColorAttributeName value:highlightBackground range:range];
@@ -620,16 +653,108 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
     [contentField setAttributedStringValue:attributed];
     [attributed release];
+
+    // 主题切换或行复用后重新按当前状态取色
+    [self applyHighlightAppearanceAnimated:NO];
 }
 
-- (void)setSelected:(BOOL)value
+- (void)setSelected:(BOOL)value animated:(BOOL)animated
 {
     if (selected == value) {
         return;
     }
     selected = value;
-    [self setNeedsDisplay:YES];
-    [self refreshAppearance];
+    [self applyHighlightAppearanceAnimated:animated];
+}
+
+- (void)setHovered:(BOOL)value
+{
+    if (hovered == value) {
+        return;
+    }
+    hovered = value;
+    // 选中态优先；悬停变化不覆盖选中色，也不打断进行中的选中过渡
+    if (!selected) {
+        [self applyHighlightAppearanceAnimated:NO];
+    }
+}
+
+// 选中：强调色填充 + 1pt 内侧描边；悬停：中性灰填充，无描边。
+// 淡入 120ms / 淡出 100ms，进入 ease-out、离开 ease-in；
+// 面板刚弹出时由 rebuildContent 走非动画路径，直接显示初始选中行。
+- (void)applyHighlightAppearanceAnimated:(BOOL)animated
+{
+    CALayer *layer = [self layer];
+    if (layer == nil) {
+        return;
+    }
+
+    BOOL dark = BezelUsesDarkAppearance();
+    NSColor *accent = BezelSelectionAccentColor();
+    NSColor *fillColor = [NSColor clearColor];
+    NSColor *strokeColor = [NSColor clearColor];
+    if (selected) {
+        // 浅色模式蓝底在白底上的视觉重量更大，透明度要比深色模式更低
+        fillColor = [accent colorWithAlphaComponent:(dark ? 0.20 : 0.12)];
+        strokeColor = [accent colorWithAlphaComponent:(dark ? 0.55 : 0.40)];
+    } else if (hovered) {
+        fillColor = BezelGray(1.0, 0.05, 0.0, 0.04);
+    }
+
+    // 连续按方向键时从当前呈现值起步，避免动画从上一帧跳变
+    CALayer *presentation = [layer presentationLayer];
+    id fromFill = (id)(presentation ? presentation.backgroundColor : layer.backgroundColor);
+    id fromStroke = (id)(presentation ? presentation.borderColor : layer.borderColor);
+    if (fromFill != NULL) {
+        CFRetain(fromFill);
+    }
+    if (fromStroke != NULL) {
+        CFRetain(fromStroke);
+    }
+
+    CFTimeInterval duration = 0.0;
+    if (animated && !BezelReduceMotion()) {
+        duration = selected ? 0.12 : 0.10;
+    }
+
+    // 先写模型值，再用显式动画从旧色过渡到目标色
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [layer setBorderWidth:1.0];
+    [layer setCornerRadius:8.0];
+    [layer setBackgroundColor:[fillColor CGColor]];
+    [layer setBorderColor:[strokeColor CGColor]];
+    [CATransaction commit];
+
+    if (duration > 0.0) {
+        CAMediaTimingFunction *timing = [CAMediaTimingFunction functionWithName:
+                                         (selected ? kCAMediaTimingFunctionEaseOut
+                                                   : kCAMediaTimingFunctionEaseIn)];
+        CABasicAnimation *fillAnimation = [CABasicAnimation animationWithKeyPath:@"backgroundColor"];
+        [fillAnimation setFromValue:(fromFill != NULL ? fromFill : (id)[[NSColor clearColor] CGColor])];
+        [fillAnimation setToValue:(id)[fillColor CGColor]];
+        [fillAnimation setDuration:duration];
+        [fillAnimation setTimingFunction:timing];
+        [layer addAnimation:fillAnimation forKey:@"bezel.backgroundColor"];
+
+        CABasicAnimation *strokeAnimation = [CABasicAnimation animationWithKeyPath:@"borderColor"];
+        [strokeAnimation setFromValue:(fromStroke != NULL ? fromStroke : (id)[[NSColor clearColor] CGColor])];
+        [strokeAnimation setToValue:(id)[strokeColor CGColor]];
+        [strokeAnimation setDuration:duration];
+        [strokeAnimation setTimingFunction:timing];
+        [layer addAnimation:strokeAnimation forKey:@"bezel.borderColor"];
+    } else {
+        // 立即切换时清掉上一轮可能仍在进行的过渡，避免旧动画继续修改表现层
+        [layer removeAnimationForKey:@"bezel.backgroundColor"];
+        [layer removeAnimationForKey:@"bezel.borderColor"];
+    }
+
+    if (fromFill != NULL) {
+        CFRelease(fromFill);
+    }
+    if (fromStroke != NULL) {
+        CFRelease(fromStroke);
+    }
 }
 
 - (void)setQuery:(NSString *)value
@@ -672,32 +797,43 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [starField setFrame:NSMakeRect(timeX, subtitleY, timeWidth, 13.0)];
 }
 
-- (void)drawRect:(NSRect)dirtyRect
+- (void)updateTrackingAreas
 {
-    if (!selected) {
-        return;
+    [super updateTrackingAreas];
+    // 复用行会移动位置，InVisibleRect 让跟踪区域自动跟随当前可见范围
+    if (trackingArea != nil) {
+        [self removeTrackingArea:trackingArea];
+        [trackingArea release];
+        trackingArea = nil;
     }
-    NSRect bounds = NSInsetRect([self bounds], 0.0, 0.5);
-    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:9.0 yRadius:9.0];
+    trackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                options:(NSTrackingMouseEnteredAndExited |
+                                                         NSTrackingActiveInKeyWindow |
+                                                         NSTrackingInVisibleRect)
+                                                  owner:self
+                                               userInfo:nil];
+    [self addTrackingArea:trackingArea];
+}
 
-    [NSGraphicsContext saveGraphicsState];
-    [path addClip];
-    // 整行蓝色渐变恢复设计稿的选中形态，但饱和度压低一档，避免大面积高饱和蓝刺眼
-    NSGradient *gradient = [[NSGradient alloc] initWithColorsAndLocations:
-                            [NSColor colorWithCalibratedRed:62.0/255.0 green:128.0/255.0 blue:206.0/255.0 alpha:1.0], (CGFloat)0.0,
-                            [NSColor colorWithCalibratedRed:44.0/255.0 green:104.0/255.0 blue:180.0/255.0 alpha:1.0], (CGFloat)0.46,
-                            [NSColor colorWithCalibratedRed:32.0/255.0 green:90.0/255.0 blue:160.0/255.0 alpha:1.0], (CGFloat)1.0,
-                            nil];
-    [gradient drawInRect:bounds angle:-90.0];
-    [gradient release];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.18] set];
-    NSRectFillUsingOperation(NSMakeRect(1.0, NSMaxY(bounds) - 1.0, bounds.size.width - 2.0, 1.0),
-                             NSCompositeSourceOver);
-    [NSGraphicsContext restoreGraphicsState];
+- (void)mouseEntered:(NSEvent *)event
+{
+    [self setHovered:YES];
+}
 
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.16] set];
-    [path setLineWidth:1.0];
-    [path stroke];
+- (void)mouseExited:(NSEvent *)event
+{
+    [self setHovered:NO];
+}
+
+- (void)setHidden:(BOOL)hidden
+{
+    if (hidden) {
+        // 进入复用池前清掉悬停与过渡，避免下次复用时残留灰色底或旧动画
+        [self setHovered:NO];
+        [[self layer] removeAnimationForKey:@"bezel.backgroundColor"];
+        [[self layer] removeAnimationForKey:@"bezel.borderColor"];
+    }
+    [super setHidden:hidden];
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event
@@ -726,7 +862,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)updateWithOwner:(BezelWindow *)aOwner
                   index:(NSInteger)anIndex
                clipping:(PastePalClipping *)aClipping;
-- (void)setSelected:(BOOL)value;
+- (void)setSelected:(BOOL)value animated:(BOOL)animated;
+- (void)applyHighlightAppearanceAnimated:(BOOL)animated;
 @end
 
 @implementation BezelGridItemView
@@ -736,6 +873,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         selected = NO;
+
+        // 卡片底色与选中描边同样交给 layer，选中的 1pt 描边画在卡片内侧
+        [self setWantsLayer:YES];
+        [[self layer] setBorderWidth:1.0];
+        [[self layer] setCornerRadius:12.0];
 
         imageView = [[NSImageView alloc] initWithFrame:NSZeroRect];
         [imageView setImageScaling:NSImageScaleProportionallyUpOrDown];
@@ -773,6 +915,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     // 复用池新建的卡片还没有 clipping，先留空图
     [imageView setImage:(clipping != nil ? [owner thumbnailForClipping:clipping maxPixelSize:600] : nil)];
     [timeField setStringValue:BezelTimeString([clipping timestamp])];
+    [timeField setTextColor:BezelGray(1.0, 0.62, 0.0, 0.55)];
+    [self applyHighlightAppearanceAnimated:NO];
     [self setNeedsLayout:YES];
 }
 
@@ -784,13 +928,83 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [super dealloc];
 }
 
-- (void)setSelected:(BOOL)value
+- (void)setSelected:(BOOL)value animated:(BOOL)animated
 {
     if (selected == value) {
         return;
     }
     selected = value;
-    [self setNeedsDisplay:YES];
+    [self applyHighlightAppearanceAnimated:animated];
+}
+
+// 网格卡片沿用与列表行相同的强调色与过渡时长，圆角保持卡片自己的 12pt
+- (void)applyHighlightAppearanceAnimated:(BOOL)animated
+{
+    CALayer *layer = [self layer];
+    if (layer == nil) {
+        return;
+    }
+
+    BOOL dark = BezelUsesDarkAppearance();
+    NSColor *accent = BezelSelectionAccentColor();
+    NSColor *fillColor = BezelGray(1.0, 0.045, 0.0, 0.04);
+    NSColor *strokeColor = BezelGray(1.0, 0.07, 0.0, 0.10);
+    if (selected) {
+        fillColor = [accent colorWithAlphaComponent:(dark ? 0.20 : 0.12)];
+        strokeColor = [accent colorWithAlphaComponent:(dark ? 0.55 : 0.40)];
+    }
+
+    CALayer *presentation = [layer presentationLayer];
+    id fromFill = (id)(presentation ? presentation.backgroundColor : layer.backgroundColor);
+    id fromStroke = (id)(presentation ? presentation.borderColor : layer.borderColor);
+    if (fromFill != NULL) {
+        CFRetain(fromFill);
+    }
+    if (fromStroke != NULL) {
+        CFRetain(fromStroke);
+    }
+
+    CFTimeInterval duration = 0.0;
+    if (animated && !BezelReduceMotion()) {
+        duration = selected ? 0.12 : 0.10;
+    }
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [layer setBorderWidth:1.0];
+    [layer setCornerRadius:12.0];
+    [layer setBackgroundColor:[fillColor CGColor]];
+    [layer setBorderColor:[strokeColor CGColor]];
+    [CATransaction commit];
+
+    if (duration > 0.0) {
+        CAMediaTimingFunction *timing = [CAMediaTimingFunction functionWithName:
+                                         (selected ? kCAMediaTimingFunctionEaseOut
+                                                   : kCAMediaTimingFunctionEaseIn)];
+        CABasicAnimation *fillAnimation = [CABasicAnimation animationWithKeyPath:@"backgroundColor"];
+        [fillAnimation setFromValue:(fromFill != NULL ? fromFill : (id)[fillColor CGColor])];
+        [fillAnimation setToValue:(id)[fillColor CGColor]];
+        [fillAnimation setDuration:duration];
+        [fillAnimation setTimingFunction:timing];
+        [layer addAnimation:fillAnimation forKey:@"bezel.backgroundColor"];
+
+        CABasicAnimation *strokeAnimation = [CABasicAnimation animationWithKeyPath:@"borderColor"];
+        [strokeAnimation setFromValue:(fromStroke != NULL ? fromStroke : (id)[strokeColor CGColor])];
+        [strokeAnimation setToValue:(id)[strokeColor CGColor]];
+        [strokeAnimation setDuration:duration];
+        [strokeAnimation setTimingFunction:timing];
+        [layer addAnimation:strokeAnimation forKey:@"bezel.borderColor"];
+    } else {
+        [layer removeAnimationForKey:@"bezel.backgroundColor"];
+        [layer removeAnimationForKey:@"bezel.borderColor"];
+    }
+
+    if (fromFill != NULL) {
+        CFRelease(fromFill);
+    }
+    if (fromStroke != NULL) {
+        CFRelease(fromStroke);
+    }
 }
 
 - (void)layout
@@ -799,32 +1013,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     NSRect bounds = [self bounds];
     [imageView setFrame:NSInsetRect(bounds, 10.0, 10.0)];
     [timeField setFrame:NSMakeRect(bounds.size.width - 86.0, bounds.size.height - 22.0, 76.0, 14.0)];
-}
-
-- (void)drawRect:(NSRect)dirtyRect
-{
-    NSRect bounds = NSInsetRect([self bounds], 1.0, 1.0);
-    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:12.0 yRadius:12.0];
-    [BezelGray(1.0, 0.045, 0.0, 0.04) set];
-    [path fill];
-
-    if (selected) {
-        // 与选中行保持同一档低饱和蓝
-        [[NSColor colorWithCalibratedRed:62.0/255.0 green:128.0/255.0 blue:206.0/255.0 alpha:1.0] set];
-        [path setLineWidth:2.0];
-        [path stroke];
-        // 蓝色外发光用一次半透明宽描边模拟，避免额外阴影开销
-        NSBezierPath *glow = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, -2.0, -2.0)
-                                                             xRadius:14.0
-                                                             yRadius:14.0];
-        [[NSColor colorWithCalibratedRed:62.0/255.0 green:128.0/255.0 blue:206.0/255.0 alpha:0.16] set];
-        [glow setLineWidth:4.0];
-        [glow stroke];
-    } else {
-        [BezelGray(1.0, 0.07, 0.0, 0.10) set];
-        [path setLineWidth:1.0];
-        [path stroke];
-    }
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event
@@ -1168,9 +1356,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         }
         // 窗口外观与模糊材质在控件创建后由 applyWindowAppearance 统一设置
 
-        float alpha = [[NSUserDefaults standardUserDefaults] floatForKey:@"bezelAlpha"];
-        if (alpha <= 0.0) {
-            alpha = 0.25;
+        // 只有用户从未设置过透明度时才用 0.25；滑块拉到 0（完全透明）是有效值
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        float alpha = 0.25;
+        if ([defaults objectForKey:@"bezelAlpha"] != nil) {
+            alpha = [defaults floatForKey:@"bezelAlpha"];
         }
 
         rootView = [[BezelRootView alloc] initWithFrame:contentRect];
@@ -1189,7 +1379,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [rootView addSubview:effectView];
 
         backgroundView = [[BezelBackgroundView alloc] initWithFrame:[rootView bounds]];
-        [(BezelBackgroundView *)backgroundView setAlpha:alpha];
+        [self setAlpha:alpha];
         [backgroundView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
         [rootView addSubview:backgroundView];
 
@@ -1258,19 +1448,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [emptyView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
         [rootView addSubview:emptyView];
 
-        footerView = [[NSView alloc] initWithFrame:NSZeroRect];
-        [footerView setAutoresizingMask:NSViewWidthSizable];
-        footerLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
-        [footerLabel setEditable:NO];
-        [footerLabel setSelectable:NO];
-        [footerLabel setBordered:NO];
-        [footerLabel setDrawsBackground:NO];
-        [footerLabel setAlignment:NSCenterTextAlignment];
-        [footerLabel setFont:[NSFont systemFontOfSize:10.0]];
-        [footerLabel setTextColor:BezelGray(1.0, 0.32, 0.0, 0.45)];
-        [footerView addSubview:footerLabel];
-        [rootView addSubview:footerView];
-
         scrollIndicator = [[BezelScrollIndicatorView alloc] initWithFrame:NSZeroRect];
         [rootView addSubview:scrollIndicator];
 
@@ -1309,8 +1486,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [filterControl release];
     [scrollView release];
     [documentView release];
-    [footerView release];
-    [footerLabel release];
     [emptyView release];
     [previewView release];
     [scrollIndicator release];
@@ -1460,9 +1635,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         selectedIndex = newIndex;
     }
 
+    // 键盘/点击切换选中时才播放淡入淡出；窗口打开和内容重建走非动画路径
+    BOOL animated = [self isVisible];
     for (NSInteger i = 0; i < (NSInteger)[rowViews count]; i++) {
         id row = [rowViews objectAtIndex:i];
-        [row setSelected:(selectedIndex != NSNotFound && i == selectedIndex)];
+        [row setSelected:(selectedIndex != NSNotFound && i == selectedIndex) animated:animated];
     }
     [self scrollSelectedIntoView];
 }
@@ -1475,6 +1652,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)setAlpha:(float)newValue
 {
     [(BezelBackgroundView *)backgroundView setAlpha:newValue];
+    // vibrancy 材质本身偏不透明，只调渐变 overlay 仍看不到下层内容；
+    // 低透明度时同步削弱模糊层，默认值 0.25 及以上保持满强度，不改变现有观感
+    CGFloat clamped = MAX(0.0, MIN(1.0, newValue));
+    [effectView setAlphaValue:MIN(1.0, clamped / 0.25)];
 }
 
 - (void)focusSearchField
@@ -1686,9 +1867,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)refreshStaticThemeColors
 {
-    // 品牌、底栏与预览栏的文字颜色在创建时写入，切换主题后需要重新应用
+    // 品牌与预览栏的文字颜色在创建时写入，切换主题后需要重新应用
     [brandLabel setTextColor:BezelGray(1.0, 0.90, 0.0, 0.80)];
-    [footerLabel setTextColor:BezelGray(1.0, 0.32, 0.0, 0.45)];
     [previewView refreshAppearance];
     [emptyView setNeedsDisplay:YES];
 }
@@ -1751,18 +1931,16 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [filterControl setWidth:segmentWidths[i] forSegment:i];
     }
 
-    [footerView setFrame:NSMakeRect(0.0, 0.0, mainWidth, BezelFooterHeight)];
-    [footerLabel setFrame:NSMakeRect(0.0, 15.0, mainWidth, 14.0)];
-
-    CGFloat contentHeight = height - BezelHeaderHeight - BezelFooterHeight;
-    [scrollView setFrame:NSMakeRect(0.0, BezelFooterHeight, mainWidth, contentHeight)];
-    [emptyView setFrame:NSMakeRect(0.0, BezelFooterHeight, mainWidth, contentHeight)];
+    // 没有底栏，列表与空状态一直铺到窗口底部
+    CGFloat contentHeight = height - BezelHeaderHeight;
+    [scrollView setFrame:NSMakeRect(0.0, 0.0, mainWidth, contentHeight)];
+    [emptyView setFrame:NSMakeRect(0.0, 0.0, mainWidth, contentHeight)];
 
     [previewView setFrame:NSMakeRect(mainWidth, 0.0, BezelPreviewWidth, height)];
     [previewView setHidden:!previewVisible];
 
     CGFloat trackHeight = MAX(0.0, contentHeight - 12.0);
-    [scrollIndicator setFrame:NSMakeRect(mainWidth - 6.0, BezelFooterHeight + 6.0, 3.0, trackHeight)];
+    [scrollIndicator setFrame:NSMakeRect(mainWidth - 6.0, 6.0, 3.0, trackHeight)];
     [self updateScrollIndicator];
 }
 
@@ -1831,8 +2009,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         [scrollView setHidden:YES];
         [emptyView setHidden:NO];
         [scrollIndicator setHidden:YES];
-        NSString *countText = BezelLocalized(@"bezel.footer.count.zero", @"0 items");
-        [footerLabel setStringValue:countText];
         [documentView setFrame:NSMakeRect(0.0, 0.0, [self mainWidth], 0.0)];
         return;
     }
@@ -1853,7 +2029,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
             BezelGridItemView *item = (BezelGridItemView *)[rowViews objectAtIndex:i];
             [item updateWithOwner:self index:i clipping:[clippings objectAtIndex:i]];
             [item setFrame:NSMakeRect(x, y, cardWidth, cardHeight)];
-            [item setSelected:(i == selectedIndex)];
+            [item setSelected:(i == selectedIndex) animated:NO];
         }
         NSInteger gridRows = (count + 1) / 2;
         documentHeight = 12.0 + gridRows * cardHeight + MAX(0, gridRows - 1) * BezelGridGap + 12.0;
@@ -1875,7 +2051,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
                         clipping:clipping
                         favorite:[self isFavoriteClipping:clipping]];
             [row setFrame:NSMakeRect(BezelListInset, y, MAX(100.0, mainWidth - BezelListInset * 2.0), rowHeight)];
-            [row setSelected:(i == selectedIndex)];
+            [row setSelected:(i == selectedIndex) animated:NO];
             y += rowHeight;
         }
         documentHeight = y + 8.0;
@@ -1886,15 +2062,6 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
         documentHeight = viewportHeight;
     }
     [documentView setFrame:NSMakeRect(0.0, 0.0, mainWidth, documentHeight)];
-
-    NSInteger shown = count;
-    NSString *countText;
-    if (shown == 1) {
-        countText = BezelLocalized(@"bezel.footer.count.one", @"1 item");
-    } else {
-        countText = [NSString stringWithFormat:BezelLocalized(@"bezel.footer.count", @"%ld items"), (long)shown];
-    }
-    [footerLabel setStringValue:countText];
     [scrollIndicator setHidden:NO];
 }
 
@@ -1914,13 +2081,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     }
     [scrollIndicator setHidden:NO];
 
-    CGFloat contentHeight = MAX(0.0, NSHeight([rootView bounds]) - BezelHeaderHeight - BezelFooterHeight);
+    CGFloat contentHeight = MAX(0.0, NSHeight([rootView bounds]) - BezelHeaderHeight);
     CGFloat trackHeight = MAX(0.0, contentHeight - 12.0);
     CGFloat thumbHeight = MAX(24.0, trackHeight * viewport / documentHeight);
     thumbHeight = MIN(thumbHeight, trackHeight);
     CGFloat progress = (documentHeight > viewport) ? offset / (documentHeight - viewport) : 0.0;
     progress = MAX(0.0, MIN(1.0, progress));
-    CGFloat y = BezelFooterHeight + 6.0 + (trackHeight - thumbHeight) * (1.0 - progress);
+    CGFloat y = 6.0 + (trackHeight - thumbHeight) * (1.0 - progress);
     [scrollIndicator setFrame:NSMakeRect([self mainWidth] - 6.0, y, 3.0, thumbHeight)];
 }
 

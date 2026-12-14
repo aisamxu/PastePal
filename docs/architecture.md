@@ -160,6 +160,17 @@ effect material switches between `NSVisualEffectMaterialDark` and
 `NSVisualEffectMaterialLight`, and `bezelAlpha` maps onto a dark or warm-white
 gradient.
 
+The same Appearance tab also holds the bezel behavior settings: long-text
+truncation, row density, source icons, auto-scrolling, and the focus-search
+shortcut. There is no separate Bezel tab.
+
+`bezelAlpha` drives both background layers. The gradient's opacity is
+`0.97 * alpha^0.4`, and the vibrancy view fades below 0.25
+(`effectAlpha = min(1, alpha / 0.25)`). The default value of 0.25 and anything
+above it therefore look unchanged, while the slider's lightest position removes
+the gradient and the vibrancy entirely, so the content behind the panel shows
+through. Text is never faded.
+
 Fixed sizes keep layout deterministic:
 
 | State | Size |
@@ -171,10 +182,10 @@ Fixed sizes keep layout deterministic:
 | Image preview open | 1120 × 642 (800 list + 320 preview) |
 
 The layout consists of a 72-point header (brand, search field, five-segment
-filter: All, Text, Images, Links, ★ Favorites), a scrolling list, and a
-44-point footer that shows the visible item count. The list is an
-`NSScrollView` with a flipped document view and manually laid-out
-`BezelRowView` rows (51 points comfortable, 43 compact).
+filter: All, Text, Images, Links, ★ Favorites) and a scrolling list that fills
+the rest of the panel; there is no footer. The list is an `NSScrollView` with a
+flipped document view and manually laid-out `BezelRowView` rows (51 points
+comfortable, 43 compact).
 Row views are pooled and updated in place rather than recreated on every
 rebuild: removing views from a window leaves AppKit layout and tracking
 helpers holding them, so search and refresh used to increase memory with each
@@ -188,10 +199,18 @@ appears under the timestamp. Multi-line text ends the first line with an
 ellipsis so it is clear that more content follows. The system scroller is
 hidden and a 3-point custom indicator is drawn at the right edge.
 
+The selected row is drawn by its backing layer: the system accent color fills
+the row at 20% alpha (12% in light mode) with a 1-point inset outline at 55%
+(40%), an 8-point corner radius, and the normal text and icon colors. Hovering
+paints a neutral gray fill with no outline. Selection changes fade in over
+120 ms and out over 100 ms; the initial selection when the panel opens does not
+animate, and Reduce Motion skips the transition. The accent color follows the
+macOS accent-color setting.
+
 The Images filter switches to a two-column grid of 240-point cards; each card
-shows the thumbnail, a timestamp in the top-right corner, and a low-saturation
-blue outline when selected. Space opens the side preview, which shows the full
-image and metadata plus Paste/Favorite/Delete buttons.
+shows the thumbnail, a timestamp in the top-right corner, and the same accent
+fill and 1-point outline when selected. Space opens the side preview, which
+shows the full image and metadata plus Paste/Favorite/Delete buttons.
 
 ### Model and navigation
 

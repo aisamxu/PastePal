@@ -8,10 +8,20 @@ All notable changes to PastePal are documented here. The project follows
 ### Changed
 
 - The bezel returns to the two-line list from the design: a primary line, a
-  source/kind/size line, a 60 × 36 thumbnail before the timestamp, the
-  favorites star, and the footer item count. The selected row is a full-width
-  low-saturation blue gradient again, and the Images filter uses a two-column
-  grid.
+  source/kind/size line, a 60 × 36 thumbnail before the timestamp, and the
+  favorites star. The footer item count is removed, so the list fills the
+  whole panel, and the Images filter uses a two-column grid again.
+- The selected row uses a low-saturation accent fill with a 1-point inset
+  outline and an 8-point corner radius; the accent follows the macOS accent
+  color. Hovering uses a neutral gray fill without an outline. Selection
+  changes fade in over 120 ms and out over 100 ms, and Reduce Motion disables
+  the transition. Text and icons keep their normal colors in every state.
+- The Bezel settings (long-text truncation, row density, source icons,
+  auto-scrolling, and the focus-search shortcut) moved onto the Appearance tab;
+  the separate Bezel tab is gone.
+- The transparency slider now reaches a fully transparent bezel: below the
+  default, the vibrancy layer fades together with the gradient, so the content
+  behind the panel shows through. The default appearance is unchanged.
 
 ## 1.3.1 - 2026-12-14
 

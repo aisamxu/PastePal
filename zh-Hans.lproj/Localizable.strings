@@ -25,9 +25,6 @@
 "bezel.preview.imageTitle" = "图片";
 "bezel.preview.dimensions" = "%d × %d 像素";
 "bezel.preview.source" = "来自 %@";
-"bezel.footer.count.zero" = "0 条";
-"bezel.footer.count.one" = "1 条";
-"bezel.footer.count" = "%ld 条";
 "bezel.empty.query.title" = "没有找到“%@”";
 "bezel.empty.query.subtitle" = "换个关键词试试，或清空搜索。";
 "bezel.empty.query.scope" = "搜索范围为正文、图片描述与来源应用名称。";
@@ -44,8 +41,8 @@
 "bezel.time.days" = "%ld 天前";
 "bezel.dateFormat" = "M月d日 EEEE HH:mm";
 
-/* 偏好设置 — 浮窗 */
-"prefs.tab.bezel" = "浮窗";
+/* 偏好设置 — 浮窗设置（外观页中的小节） */
+"prefs.appearance.bezel" = "浮窗";
 "prefs.bezel.truncation" = "长文本截断：";
 "prefs.bezel.truncation.middle" = "中间";
 "prefs.bezel.truncation.tail" = "尾部";

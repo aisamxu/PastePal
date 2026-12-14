@@ -67,8 +67,6 @@
     NSSegmentedControl *filterControl;
     NSScrollView *scrollView;
     NSView *documentView;
-    NSView *footerView;
-    NSTextField *footerLabel;
     BezelEmptyView *emptyView;
     BezelPreviewView *previewView;
     BezelScrollIndicatorView *scrollIndicator;
