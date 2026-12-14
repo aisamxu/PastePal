@@ -18,6 +18,8 @@
 
 // 预览开合的窗口尺寸动画时长；其余几何常量与公式统一放到 PastePalBezelViewport
 static const NSTimeInterval BezelPreviewAnimationDuration = 0.16;
+// 搜索输入防抖：连续输入时合并刷新，清空/回车/方向键/Esc 会立即 flush
+static const NSTimeInterval BezelSearchDebounceDelay = 0.12;
 
 // 文案统一通过默认值回退到英文，中文等本地化由 Localizable.strings 提供
 static NSString *BezelLocalized(NSString *key, NSString *fallback)
@@ -451,6 +453,13 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)fadeOutScrollIndicator;
 - (void)hideScrollIndicatorImmediately;
 - (void)clipViewBoundsChanged:(NSNotification *)notification;
+- (void)cancelPendingSearchDebounce;
+- (void)invalidateSearchDebounceTimer;
+- (void)commitPendingSearchQuery;
+- (void)flushPendingSearchDebounce;
+- (void)notifySearchQueryDidChange:(NSString *)newQuery;
+- (NSTextView *)searchFieldEditor;
+- (BOOL)searchFieldHasMarkedText;
 - (void)scrollSelectedIntoView;
 - (CGFloat)listViewportHeight;
 - (NSRect)frameForIndex:(NSInteger)index;
@@ -2517,6 +2526,7 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 - (void)dealloc
 {
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [self cancelPendingSearchDebounce];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     // 销毁窗口前先取消所有在途图片请求并失效回调上下文，再释放视图/数据；
     // 先断开 delegate，取消请求走 token 自身 cancel，避免回调到正在销毁的外部对象
@@ -2784,6 +2794,8 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 - (void)resetForDisplay
 {
+    // 关闭/隐藏浮窗时取消尚未提交的搜索防抖，避免定时器在重置后再提交旧文本
+    [self cancelPendingSearchDebounce];
     suppressSearchNotifications = YES;
     [searchField setStringValue:@""];
     suppressSearchNotifications = NO;
@@ -2856,6 +2868,11 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 {
     NSString *normalizedQuery = newQuery ? newQuery : @"";
     BOOL queryChanged = ![query isEqualToString:normalizedQuery];
+    if (queryChanged && pendingSearchQuery != nil &&
+        ![pendingSearchQuery isEqualToString:normalizedQuery]) {
+        // 外部刷新带来了不同的正式查询：以外部查询为准，作废尚未提交的防抖输入
+        [self cancelPendingSearchDebounce];
+    }
     BOOL filterChanged = (filter != newFilter);
     BOOL gridChanged = (showingGrid != (newFilter == PastePalBezelFilterImages && [normalizedQuery length] == 0));
     BOOL resetScroll = queryChanged || filterChanged || gridChanged || !didLayoutOnce;
@@ -2874,8 +2891,10 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     [query release];
     query = [normalizedQuery copy];
 
-    // 输入过程中 field editor 已有相同文字，避免 setStringValue 打断输入法组合
-    if (![[searchField stringValue] isEqualToString:query]) {
+    // 输入过程中 field editor 已有相同文字，避免 setStringValue 打断输入法组合；
+    // 防抖等待期间或输入法组合期间也不覆盖用户正在编辑的文本
+    if (pendingSearchQuery == nil && ![self searchFieldHasMarkedText] &&
+        ![[searchField stringValue] isEqualToString:query]) {
         suppressSearchNotifications = YES;
         [searchField setStringValue:query];
         suppressSearchNotifications = NO;
@@ -3975,14 +3994,131 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
 
 #pragma mark - 搜索框 delegate
 
+- (NSTextView *)searchFieldEditor
+{
+    id editor = [searchField currentEditor];
+    if ([editor isKindOfClass:[NSTextView class]]) {
+        return (NSTextView *)editor;
+    }
+    return nil;
+}
+
+- (BOOL)searchFieldHasMarkedText
+{
+    NSTextView *editor = [self searchFieldEditor];
+    return editor != nil && [editor hasMarkedText];
+}
+
+- (void)notifySearchQueryDidChange:(NSString *)newQuery
+{
+    NSString *text = newQuery != nil ? newQuery : @"";
+    if ([text isEqualToString:query]) {
+        return;
+    }
+    if (bezelDelegate != nil && [bezelDelegate respondsToSelector:@selector(bezelQueryDidChange:)]) {
+        [bezelDelegate bezelQueryDidChange:text];
+    }
+}
+
+- (void)invalidateSearchDebounceTimer
+{
+    if (searchDebounceTimer != nil) {
+        [searchDebounceTimer invalidate];
+        [searchDebounceTimer release];
+        searchDebounceTimer = nil;
+    }
+}
+
+- (void)cancelPendingSearchDebounce
+{
+    [self invalidateSearchDebounceTimer];
+    [pendingSearchQuery release];
+    pendingSearchQuery = nil;
+}
+
+- (void)commitPendingSearchQuery
+{
+    // 定时器已触发：先释放 ivar 持有的引用，避免回调内重入时误操作
+    NSTimer *timer = searchDebounceTimer;
+    searchDebounceTimer = nil;
+    if (timer != nil) {
+        [timer invalidate];
+        [timer release];
+    }
+    if (pendingSearchQuery == nil) {
+        return;
+    }
+    [pendingSearchQuery release];
+    pendingSearchQuery = nil;
+    if ([self searchFieldHasMarkedText]) {
+        // 输入法组合仍在进行：不提交 marked text，组合结束后的文本变化会重新计时
+        return;
+    }
+    [self notifySearchQueryDidChange:[searchField stringValue]];
+}
+
+- (void)flushPendingSearchDebounce
+{
+    [self invalidateSearchDebounceTimer];
+    if (pendingSearchQuery == nil) {
+        return;
+    }
+    [pendingSearchQuery release];
+    pendingSearchQuery = nil;
+    if ([self searchFieldHasMarkedText]) {
+        return;
+    }
+    [self notifySearchQueryDidChange:[searchField stringValue]];
+}
+
 - (void)controlTextDidChange:(NSNotification *)notification
 {
     if (suppressSearchNotifications || [notification object] != searchField) {
         return;
     }
-    if (bezelDelegate != nil && [bezelDelegate respondsToSelector:@selector(bezelQueryDidChange:)]) {
-        [bezelDelegate bezelQueryDidChange:[searchField stringValue]];
+    NSTextView *fieldEditor = [[notification userInfo] objectForKey:@"NSFieldEditor"];
+    if (![fieldEditor isKindOfClass:[NSTextView class]]) {
+        fieldEditor = [self searchFieldEditor];
     }
+    if (fieldEditor != nil && [fieldEditor hasMarkedText]) {
+        // 输入法组合期间不提交、不搜索；取消之前排队的防抖，等组合结束后重新计时
+        [self cancelPendingSearchDebounce];
+        return;
+    }
+    NSString *text = [searchField stringValue];
+    if ([text isEqualToString:query]) {
+        // 已提交查询没变：取消可能排队的旧文本，避免之后误提交
+        [self cancelPendingSearchDebounce];
+        return;
+    }
+    if ([text length] == 0) {
+        // 清空立即生效，不等待防抖
+        [self cancelPendingSearchDebounce];
+        [self notifySearchQueryDidChange:@""];
+        return;
+    }
+    [pendingSearchQuery release];
+    pendingSearchQuery = [text copy];
+    // 连续输入重新计时，最后一次输入停止 120ms 后才提交；
+    // 不用 performSelector：窗口改 frame/尺寸时 AppKit 可能取消挂在 NSWindow 上的延迟调用
+    [self invalidateSearchDebounceTimer];
+    NSTimer *timer = [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceNow:BezelSearchDebounceDelay]
+                                              interval:0.0
+                                                target:self
+                                              selector:@selector(commitPendingSearchQuery)
+                                              userInfo:nil
+                                               repeats:NO];
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+    searchDebounceTimer = timer;
+}
+
+- (void)controlTextDidEndEditing:(NSNotification *)notification
+{
+    if (suppressSearchNotifications || [notification object] != searchField) {
+        return;
+    }
+    // 失焦（点击列表/筛选、切换应用等）前提交最新查询，保持与即时搜索一致的最终结果
+    [self flushPendingSearchDebounce];
 }
 
 - (void)controlTextDidBeginEditing:(NSNotification *)notification
@@ -4007,6 +4143,18 @@ static NSImage *BezelIconForBundleURL(NSString *bundleURL)
     if (bezelDelegate == nil) {
         return NO;
     }
+    BOOL isBezelSearchCommand =
+        commandSelector == @selector(moveUp:) ||
+        commandSelector == @selector(moveDown:) ||
+        commandSelector == @selector(pageUp:) ||
+        commandSelector == @selector(pageDown:) ||
+        commandSelector == @selector(insertNewline:) ||
+        commandSelector == @selector(cancelOperation:);
+    if (!isBezelSearchCommand) {
+        return NO;
+    }
+    // 导航/提交/取消前先提交防抖中的最新查询，避免在旧结果上移动或粘贴
+    [self flushPendingSearchDebounce];
     if (commandSelector == @selector(moveUp:)) {
         [bezelDelegate bezelSearchMoveBy:-1];
         return YES;

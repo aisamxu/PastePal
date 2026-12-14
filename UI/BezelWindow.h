@@ -72,6 +72,9 @@
     NSImageView *brandIconView;
     NSTextField *brandLabel;
     NSSearchField *searchField;
+    // 搜索防抖：等待提交的最新查询文本与单次定时器
+    NSString *pendingSearchQuery;
+    NSTimer *searchDebounceTimer;
     NSSegmentedControl *filterControl;
     NSScrollView *scrollView;
     NSView *documentView;

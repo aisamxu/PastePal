@@ -420,4 +420,37 @@ static NSString *PastePalLegacyBezelDisplayString(PastePalClipping *clipping)
     XCTAssertEqual([model firstVisibleIndex], 0);
 }
 
+- (void)testLookupByIdentifierAcrossFilterAndQuery
+{
+    NSArray *sample = [self sampleClippings];
+    PastePalBezelModel *model = [[[PastePalBezelModel alloc] initWithClippings:sample] autorelease];
+    unsigned long long textID = [(PastePalClipping *)[sample objectAtIndex:3] identifier];
+    unsigned long long imageID = [(PastePalClipping *)[sample objectAtIndex:2] identifier];
+
+    // 全部筛选：按原索引找到
+    XCTAssertEqual([model indexOfClippingWithIdentifier:textID], 3);
+
+    // 文本筛选：映射到筛选结果下标（sample[0], [1], [3], [4]）
+    [model setFilter:PastePalBezelFilterText];
+    XCTAssertEqual([model indexOfClippingWithIdentifier:textID], 2);
+    XCTAssertEqual([model indexOfClippingWithIdentifier:imageID], NSNotFound);
+
+    // 搜索后只按当前筛选结果查找
+    [model setQuery:@"hello again"];
+    XCTAssertEqual([model count], 1);
+    XCTAssertEqual([model indexOfClippingWithIdentifier:textID], 0);
+
+    // 清空搜索恢复文本筛选的下标
+    [model setQuery:@""];
+    XCTAssertEqual([model indexOfClippingWithIdentifier:textID], 2);
+
+    // 图片筛选下图片可找回
+    [model setFilter:PastePalBezelFilterImages];
+    XCTAssertEqual([model indexOfClippingWithIdentifier:imageID], 0);
+
+    // 0 和不存在的 ID 返回 NSNotFound
+    XCTAssertEqual([model indexOfClippingWithIdentifier:0], NSNotFound);
+    XCTAssertEqual([model indexOfClippingWithIdentifier:imageID + 999999ULL], NSNotFound);
+}
+
 @end

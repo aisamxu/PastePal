@@ -66,9 +66,9 @@ static NSLocale *PastePalDisplayLocale(void)
 -(void)refreshBezelFromModel;
 -(void)refreshBezelFromModelWithFirstVisibleIndex:(NSInteger)firstVisibleIndex;
 -(void)syncStackPositionWithSelection;
--(NSString *)bezelIdentityForClipping:(PastePalClipping *)clipping;
+-(NSNumber *)bezelSelectionIdentifierForClipping:(PastePalClipping *)clipping;
 -(void)rememberCurrentBezelSelection;
--(BOOL)selectBezelClippingWithIdentity:(NSString *)identity;
+-(BOOL)selectBezelClippingWithIdentifier:(NSNumber *)identifier;
 -(BOOL)restoreBezelSelectionForFilter:(PastePalBezelFilter)filter;
 -(void)switchBezelFilterBy:(NSInteger)delta;
 -(void)moveSelectionVerticallyByDirection:(NSInteger)direction wrap:(BOOL)wrap;
@@ -1859,18 +1859,17 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
     }
 }
 
-// 文本用内容、图片用内容哈希作为稳定标识，store 重新加载后仍能找回同一条目
-- (NSString *)bezelIdentityForClipping:(PastePalClipping *)clipping
+// 使用运行时唯一 ID 作为选中标识，避免复制整段文本，也不受重复内容影响
+- (NSNumber *)bezelSelectionIdentifierForClipping:(PastePalClipping *)clipping
 {
     if ( clipping == nil ) {
         return nil;
     }
-    if ( [clipping isImage] ) {
-        NSString *hash = [clipping imageHash];
-        return [hash length] > 0 ? [@"image:" stringByAppendingString:hash] : nil;
+    unsigned long long identifier = [clipping identifier];
+    if ( identifier == 0 ) {
+        return nil;
     }
-    NSString *contents = [clipping contents];
-    return [contents length] > 0 ? [@"text:" stringByAppendingString:contents] : nil;
+    return [NSNumber numberWithUnsignedLongLong:identifier];
 }
 
 - (void)rememberCurrentBezelSelection
@@ -1879,39 +1878,36 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         return;
     }
     PastePalClipping *clipping = [bezelModel selectedClipping];
-    NSString *identity = [self bezelIdentityForClipping:clipping];
-    if ( identity == nil ) {
+    NSNumber *identifier = [self bezelSelectionIdentifierForClipping:clipping];
+    if ( identifier == nil ) {
         return;
     }
     // 每个筛选各记一份，浮窗内切换筛选时按各自记忆恢复
-    [bezelSelectionMemory setObject:identity
+    [bezelSelectionMemory setObject:identifier
                              forKey:[NSNumber numberWithInteger:(NSInteger)[bezelModel filter]]];
     // 最近一次选中用于下次唤起：即使当时在文本/图片筛选，也能在「全部」里找到它
-    [lastBezelSelectionIdentity release];
-    lastBezelSelectionIdentity = [identity copy];
+    [lastBezelSelectionIdentifier release];
+    lastBezelSelectionIdentifier = [identifier retain];
 }
 
-- (BOOL)selectBezelClippingWithIdentity:(NSString *)identity
+- (BOOL)selectBezelClippingWithIdentifier:(NSNumber *)identifier
 {
-    if ( [identity length] == 0 || bezelModel == nil ) {
+    if ( identifier == nil || bezelModel == nil ) {
         return NO;
     }
-    NSArray *visible = [bezelModel filteredClippings];
-    for ( NSInteger i = 0; i < (NSInteger)[visible count]; i++ ) {
-        PastePalClipping *clipping = [visible objectAtIndex:i];
-        if ( [[self bezelIdentityForClipping:clipping] isEqualToString:identity] ) {
-            [bezelModel setSelectedIndex:i];
-            return YES;
-        }
+    NSInteger index = [bezelModel indexOfClippingWithIdentifier:[identifier unsignedLongLongValue]];
+    if ( index == NSNotFound ) {
+        return NO;
     }
-    return NO;
+    [bezelModel setSelectedIndex:index];
+    return YES;
 }
 
 - (BOOL)restoreBezelSelectionForFilter:(PastePalBezelFilter)filter
 {
-    NSString *identity = [bezelSelectionMemory objectForKey:
-                          [NSNumber numberWithInteger:(NSInteger)filter]];
-    return [self selectBezelClippingWithIdentity:identity];
+    NSNumber *identifier = [bezelSelectionMemory objectForKey:
+                            [NSNumber numberWithInteger:(NSInteger)filter]];
+    return [self selectBezelClippingWithIdentifier:identifier];
 }
 
 - (void)switchBezelFilterBy:(NSInteger)delta
@@ -2000,7 +1996,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
         }
     } else {
         // 没有新复制时恢复上次选中项；跨筛选时退回该筛选自己的记忆，最后兜底第 1 条
-        if ( ![self selectBezelClippingWithIdentity:lastBezelSelectionIdentity] ) {
+        if ( ![self selectBezelClippingWithIdentifier:lastBezelSelectionIdentifier] ) {
             [self restoreBezelSelectionForFilter:lastBezelFilter];
         }
         if ( [bezelModel count] > 0 && [bezelModel selectedIndex] == NSNotFound ) {
@@ -2376,7 +2372,7 @@ static NSView *PastePalFindSubviewOfClass(NSView *view, Class cls)
 	[bezel release];
 	[srTransformer release];
     [bezelSelectionMemory release];
-    [lastBezelSelectionIdentity release];
+    [lastBezelSelectionIdentifier release];
 	[super dealloc];
 }
 

@@ -301,13 +301,17 @@ move by one viewport. Left and Right switch to the previous/next filter and
 clamp at All and ★ Favorites. Command-1 through Command-9 and Command-0 map the
 visible row to a store index, so filters and search never paste the wrong item.
 
-`AppController` keeps an in-memory selection memory keyed by filter. A clipping
-identity is its image hash (images) or contents (text), so the same item can be
-found after the store is reloaded. Every selection update refreshes the memory
-for the active filter; opening the bezel first tries the most recently selected
-item across all filters, then the All filter's memory, then row 1. Searching
-does not overwrite the filter memory: it is a temporary view, and only an
-explicit paste records the searched item as the last selection.
+`AppController` keeps an in-memory selection memory keyed by filter. Each
+`PastePalClipping` receives an atomically assigned runtime identifier on
+initialization; it is stable for the object's lifetime, not persisted, and not
+part of equality. The memory stores these identifiers as `NSNumber` values
+instead of copying full text contents, and `PastePalBezelModel` maps an
+identifier to the current filtered index (returning `NSNotFound` when the item
+is no longer visible). Every selection update refreshes the memory for the
+active filter; opening the bezel first tries the most recently selected item
+across all filters, then the All filter's memory, then row 1. Searching does
+not overwrite the filter memory: it is a temporary view, and only an explicit
+paste records the searched item as the last selection.
 
 The active filter itself is also remembered in memory (`lastBezelFilter`) and
 restored the next time the bezel opens; it is not written to `NSUserDefaults`.
@@ -327,7 +331,13 @@ first responder, key events go to its field editor instead;
 `control:textView:doCommandBySelector:` intercepts Up/Down, Page Up/Down,
 Return, and Esc, but returns NO while `hasMarkedText` is true so input methods
 keep composing. Left/Right stay with the field editor for cursor movement while
-searching. `performKeyEquivalent:` only consumes Command-1 through Command-0
+searching. Non-empty text changes are debounced for 120 ms so fast typing does
+not rebuild results on every keystroke; text identical to the committed query
+is skipped and clearing the field applies immediately. IME composition changes
+(starting while `hasMarkedText` is true) cancel any pending debounce and are not
+committed. Ending editing and the intercepted navigation, commit, and cancel
+commands flush the pending query before acting; reset, close, and destruction
+cancel it. `performKeyEquivalent:` only consumes Command-1 through Command-0
 and Command-, so Command-A/C/V still work in the search field. Clicking a row,
 the empty area, the filter control, or a preview button ends search editing and
 returns keyboard focus to the list. The search field uses
