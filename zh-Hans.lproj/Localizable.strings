@@ -52,9 +52,7 @@
 "prefs.bezel.density.compact" = "紧凑";
 "prefs.bezel.sourceIcon" = "显示来源应用图标";
 "prefs.bezel.autoScroll" = "选中项自动滚入视野";
-"prefs.bezel.scrollingNote" = "固定 10 行视口，连续滚动，不显示页码。";
 "prefs.bezel.searchHotkey" = "聚焦搜索：";
-"prefs.bezel.searchHint" = "按下该快捷键即可聚焦搜索框。默认：/";
 "prefs.bezel.reset" = "恢复默认设置";
 
 /* 偏好设置 — 外观 */

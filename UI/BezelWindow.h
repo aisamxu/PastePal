@@ -12,7 +12,6 @@
 
 @class PastePalClipping;
 @class BezelRowView;
-@class BezelGridItemView;
 @class BezelPreviewView;
 @class BezelEmptyView;
 @class BezelScrollIndicatorView;
@@ -46,6 +45,8 @@
 
 -(NSImage *)bezelThumbnailForClipping:(PastePalClipping *)clipping maxPixelSize:(NSInteger)maxPixelSize;
 -(NSImage *)bezelPreviewImageForClipping:(PastePalClipping *)clipping;
+// 图片行下方的元信息：尺寸 · 格式 · 大小
+-(NSString *)bezelImageInfoForClipping:(PastePalClipping *)clipping;
 
 @end
 
@@ -67,8 +68,6 @@
     NSSegmentedControl *filterControl;
     NSScrollView *scrollView;
     NSView *documentView;
-    NSView *footerView;
-    NSTextField *footerLabel;
     BezelEmptyView *emptyView;
     BezelPreviewView *previewView;
     BezelScrollIndicatorView *scrollIndicator;
@@ -79,7 +78,6 @@
     NSString *query;
     PastePalBezelFilter filter;
     NSInteger totalCount;
-    BOOL showingGrid;
     BOOL previewVisible;
     BOOL suppressSearchNotifications;
     BOOL didLayoutOnce;
@@ -114,7 +112,6 @@
 - (void)scrollToFirstVisibleIndex:(NSInteger)index;
 // 一屏可移动的条目数
 - (NSInteger)pageStep;
-- (BOOL)isShowingImageGrid;
 - (BOOL)isPreviewVisible;
 
 - (void)showPreviewForClipping:(PastePalClipping *)clipping

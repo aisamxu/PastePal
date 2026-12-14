@@ -154,7 +154,7 @@ The bezel appearance is stored in `bezelAppearance` (0 Follow System, 1 Light,
 does not pin an `NSAppearance`, so the controls track the macOS appearance and
 `viewDidChangeEffectiveAppearance` re-applies the theme; Light and Dark pin
 `VibrantLight` and `VibrantDark`. All custom-drawn colors go through two
-helpers that return dark or light values, so row text, grid cards, the empty
+helpers that return dark or light values, so row text, image rows, the empty
 state, and the preview panel stay legible in both appearances. The visual
 effect material switches between `NSVisualEffectMaterialDark` and
 `NSVisualEffectMaterialLight`, and `bezelAlpha` maps onto a dark or warm-white
@@ -164,23 +164,27 @@ Fixed sizes keep layout deterministic:
 
 | State | Size |
 | --- | --- |
-| List or image grid | 800 × 642 |
-| Search with results | 800 × 438 |
-| Search with no results | 800 × 302 |
-| Image preview open | 1088 × 642 (800 list + 288 preview) |
+| List | 600 × 642 |
+| Search with results | 600 × 438 |
+| Search with no results | 600 × 302 |
+| Image preview open | 888 × 642 (600 list + 288 preview) |
 
 The layout consists of a 72-point header (brand, search field, five-segment
-filter: All, Text, Images, Links, ★ Favorites), a scrolling list, and a
-44-point footer showing only the localized result count. The list is an
-`NSScrollView` with a flipped document view and manually laid-out `BezelRowView`
-rows (51 points comfortable, 43 compact). Text rows show an index, an optional
-source-app icon, an elastic single-line display string, and a timestamp; image
-rows add a 60-point thumbnail. The system scroller is hidden and a 3-point
-custom indicator is drawn at the right edge.
+filter: All, Text, Images, Links, ★ Favorites) and a scrolling list; there is
+no footer. The list is an `NSScrollView` with a flipped document view and
+manually laid-out `BezelRowView` rows (51 points comfortable, 43 compact).
+Text rows show an index, an optional source-app icon, an elastic single-line
+display string, and a timestamp. Multi-line text ends the first line with an
+ellipsis so it is clear that more content follows. The system scroller is
+hidden and a 3-point custom indicator is drawn at the right edge.
 
-Images switch the document view to a two-column grid of 240-point cards. Space
-opens the side preview, which shows the full image and metadata plus
-Paste/Favorite/Delete buttons.
+Image entries use the same single-column list. Their row height is one to
+three standard rows depending on the aspect ratio (wide images one row, square
+images two, tall images three), plus a 16-point metadata line underneath the
+image showing dimensions, format, and byte size. Because image rows vary in
+height, `firstVisibleIndex` compares row frames with the scroll offset instead
+of dividing by a fixed row height. Space opens the side preview, which shows
+the full image and metadata plus Paste/Favorite/Delete buttons.
 
 ### Model and navigation
 
@@ -206,13 +210,18 @@ explicit paste records the searched item as the last selection.
 ### Event routing and focus latch
 
 `BezelWindow sendEvent:` handles `flagsChanged` and list-mode key presses in one
-place. When the search field is first responder, key events go to its field
-editor instead; `control:textView:doCommandBySelector:` intercepts Up/Down,
-Page Up/Down, Return, and Esc, but returns NO while `hasMarkedText` is true so
-input methods keep composing. Left/Right stay with the field editor for cursor
-movement while searching. `performKeyEquivalent:` only consumes
-Command-1 through Command-0 and Command-, so Command-A/C/V still work in the
-search field.
+place. `flagsChanged:` is deliberately not overridden: NSWindow would deliver
+the same event through the responder chain after `sendEvent:`, and the
+duplicate `metaKeysReleased` call used to paste twice. When the search field is
+first responder, key events go to its field editor instead;
+`control:textView:doCommandBySelector:` intercepts Up/Down, Page Up/Down,
+Return, and Esc, but returns NO while `hasMarkedText` is true so input methods
+keep composing. Left/Right stay with the field editor for cursor movement while
+searching. `performKeyEquivalent:` only consumes Command-1 through Command-0
+and Command-, so Command-A/C/V still work in the search field. Clicking a row,
+the empty area, the filter control, or a preview button ends search editing and
+returns keyboard focus to the list. The search field uses
+`NSFocusRingTypeNone`, since the system ring clashes with the bezel background.
 
 `PastePalBezelFocusState` protects the common hold-Shift-Command-V flow. When
 the bezel is not sticky, pressing `/` or clicking the search field latches the

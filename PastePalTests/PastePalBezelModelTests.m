@@ -215,8 +215,13 @@
 
 - (void)testBezelDisplayStringUsesFirstNonEmptyLine
 {
+    // 多行文本在首行末尾加省略号，提示还有未显示的内容
     PastePalClipping *clipping = [self textClipping:@"\n  \nFirst   line\nsecond line" app:@"Notes"];
-    XCTAssertEqualObjects([clipping bezelDisplayString], @"First line");
+    XCTAssertEqualObjects([clipping bezelDisplayString], @"First line…");
+
+    // 单行文本（含末尾空行）不应出现省略号
+    PastePalClipping *single = [self textClipping:@"Only line\n  \n" app:@"Notes"];
+    XCTAssertEqualObjects([single bezelDisplayString], @"Only line");
 
     PastePalClipping *image = [self imageClipping:@"Image 100×80 · PNG · 2 KB"];
     XCTAssertEqualObjects([image bezelDisplayString], @"Image 100×80 · PNG · 2 KB");

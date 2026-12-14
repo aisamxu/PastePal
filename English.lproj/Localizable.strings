@@ -52,9 +52,7 @@
 "prefs.bezel.density.compact" = "Compact";
 "prefs.bezel.sourceIcon" = "Show source app icon";
 "prefs.bezel.autoScroll" = "Auto-scroll selection into view";
-"prefs.bezel.scrollingNote" = "Continuous scrolling with a fixed 10-row viewport — no paging.";
 "prefs.bezel.searchHotkey" = "Focus search:";
-"prefs.bezel.searchHint" = "Press the shortcut to focus the search field. Default: /";
 "prefs.bezel.reset" = "Restore Defaults";
 
 /* Preferences — Appearance tab */

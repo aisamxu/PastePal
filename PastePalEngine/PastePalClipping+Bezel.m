@@ -37,13 +37,28 @@ static NSString *PastePalCollapseWhitespace(NSString *text)
 
     // 逐行寻找第一条有内容的行；纯空白行跳过，避免行视图出现空白条目
     NSArray *lines = [contents componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-    for (NSString *line in lines) {
-        NSString *folded = PastePalCollapseWhitespace(line);
+    NSString *firstLine = nil;
+    NSUInteger firstIndex = NSNotFound;
+    for (NSUInteger i = 0; i < [lines count]; i++) {
+        NSString *folded = PastePalCollapseWhitespace([lines objectAtIndex:i]);
         if ([folded length] > 0) {
-            return folded;
+            firstLine = folded;
+            firstIndex = i;
+            break;
         }
     }
-    return @"";
+    if (firstLine == nil) {
+        return @"";
+    }
+
+    // 首行之后还有内容时补省略号，提示这是多行文本；
+    // 单行文本保持原样，长文本仍交给行视图做尾部/中间截断
+    for (NSUInteger i = firstIndex + 1; i < [lines count]; i++) {
+        if ([PastePalCollapseWhitespace([lines objectAtIndex:i]) length] > 0) {
+            return [firstLine stringByAppendingString:@"…"];
+        }
+    }
+    return firstLine;
 }
 
 - (BOOL)isLink
