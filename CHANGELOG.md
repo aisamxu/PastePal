@@ -3,6 +3,31 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.5 - 2026-12-14
+
+### Fixed
+
+- In the image grid, Up/Down now moves through every item one by one,
+  including the right column (0 → 1 → 2 → 3 …).
+
+### Changed
+
+- Bezel rows and image-grid cards now use fixed visible-slot virtualization,
+  so scrolling, filtering, and searching reuse a small fixed set of views
+  instead of rebuilding content. This removes the duplicate-layer cleanup
+  workaround and lowers bezel CPU usage.
+- Bezel layout and viewport math moved to a pure calculation layer, redundant
+  rebuilds and layout passes were removed, and row display data is cached to
+  avoid repeated text/URL/date scans.
+- Image thumbnails and previews now load asynchronously off the main thread
+  with request coalescing, cancellation, and separate caches per size, keeping
+  the bezel responsive and preventing large previews from evicting thumbnails.
+- Search input is debounced for 120 ms, skips unchanged queries, applies
+  clearing immediately, stays IME-safe while text is marked, and flushes
+  pending input before navigation, commit, cancel, or ending editing.
+- Bezel selection memory now uses runtime clipping identifiers instead of
+  copying full text contents.
+
 ## 1.3.4 - 2026-12-14
 
 ### Fixed
