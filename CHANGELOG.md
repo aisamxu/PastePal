@@ -3,6 +3,14 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.4 - 2026-12-14
+
+### Fixed
+
+- Switching the bezel filter (Text, Images, or Links) no longer crashes on
+  macOS 27; recycled row and grid views were released too many times while
+  rebuilding the bezel content.
+
 ## 1.3.3 - 2026-12-14
 
 ### Added
