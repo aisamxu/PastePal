@@ -16,10 +16,10 @@ All notable changes to PastePal are documented here. The project follows
 - Image rows show pixel dimensions on the first line and format plus byte size
   on the second, with the thumbnail on the left and both lines right-aligned;
   the source app name and `Image` prefix are gone.
-- Image-grid timestamps sit on a rounded translucent label so they stay
-  readable over bright or dark thumbnails.
 
 ### Changed
+
+- Image-grid cards show only the image; the timestamp overlay is gone.
 
 - Favorites are a flag on a history clipping instead of a separate store.
   Pressing F or the preview button toggles the flag; the Favorites filter shows
@@ -32,11 +32,6 @@ All notable changes to PastePal are documented here. The project follows
 - Sticky bezel is on by default for new installations.
 - `Flycut` is now the first library listed in the acknowledgements, and the
   early-feedback thank-you paragraph is removed.
-
-### Fixed
-
-- Oversized images no longer cover the timestamp in the top-right corner of an
-  image-grid card.
 
 ### Notes
 

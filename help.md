@@ -90,9 +90,8 @@ PastePal records clipboard images alongside text in the same history timeline.
 - Supported clipboard formats: PNG, TIFF, JPEG, and HEIC.
 - Image entries are standard-height rows with a thumbnail on the left; the
   right side shows the pixel dimensions on the first line and the format and
-  byte size on the second. The Images filter uses a two-column grid instead;
-  each card's timestamp sits on a translucent rounded background so it stays
-  readable over bright or dark images.
+  byte size on the second. The Images filter uses a two-column grid that shows
+  only the images, without timestamps or other metadata.
 - Press Space to open the side preview with the full image, dimensions,
   format, byte size, source application, and timestamp.
 - Copying the same image again moves the existing entry to the top instead of
