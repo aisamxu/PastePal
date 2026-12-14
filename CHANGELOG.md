@@ -3,7 +3,7 @@
 All notable changes to PastePal are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.3.3 - 2026-12-14
 
 ### Added
 
@@ -20,7 +20,6 @@ All notable changes to PastePal are documented here. The project follows
 ### Changed
 
 - Image-grid cards show only the image; the timestamp overlay is gone.
-
 - Favorites are a flag on a history clipping instead of a separate store.
   Pressing F or the preview button toggles the flag; the Favorites filter shows
   flagged entries in the normal timeline, and Clear removes only unfavorited
